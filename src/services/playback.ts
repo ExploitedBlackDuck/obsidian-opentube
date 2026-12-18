@@ -10,6 +10,6 @@ export async function openDuckBrowser(id: string): Promise<void> {
   const { execFile } = require("child_process") as typeof import("child_process");
   await new Promise<void>((resolve, reject) => {
     execFile("/usr/bin/open", args, { shell: false, timeout: 10000 }, error =>
-      error ? reject(error) : resolve());
+      error ? reject(new Error("DuckDuckGo could not be opened.")) : resolve());
   });
 }

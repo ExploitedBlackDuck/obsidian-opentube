@@ -5,5 +5,5 @@
   "minAppVersion": "1.5.0",
   "description": "Follow YouTube channels, organize a local watch queue, and take timestamped video notes.",
   "author": "OpenTube Contributors",
-  "isDesktopOnly": false
+  "isDesktopOnly": true
 }

@@ -14,13 +14,13 @@ export async function loadUploads(channel: Channel, count: 30 | 50, key: string,
   if (!key.trim() || !isValidChannelId(channel.id)) throw Error("Check the channel ID and API key.");
   async function get(resource: string, params: Record<string,string>): Promise<Item[]> {
     activity?.record("api");
-    const response = await transport("https://www.googleapis.com/youtube/v3/" + resource + "?" + new URLSearchParams(params), {
+    const response = await transport("https://www.googleapis.com/youtube/v3/" + resource + "?" + new URLSearchParams(params).toString(), {
       headers: {"X-Goog-Api-Key": key.trim()}, credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", signal,
     });
     if (!response.ok) throw Error("API request failed");
-    const json = await response.json();
-    if (!Array.isArray(json?.items)) throw Error("Invalid API response");
-    return json.items;
+    const json: unknown = await response.json();
+    if (!json || typeof json !== "object" || !("items" in json) || !Array.isArray(json.items)) throw Error("Invalid API response");
+    return (json.items as unknown[]).filter((item): item is Item => !!item && typeof item === "object" && !Array.isArray(item));
   }
   const [owner] = await get("channels", {part:"contentDetails", id:channel.id});
   const playlistId = owner?.contentDetails?.relatedPlaylists?.uploads;
@@ -31,7 +31,7 @@ export async function loadUploads(channel: Channel, count: 30 | 50, key: string,
     const id = item?.contentDetails?.videoId;
     const date = item?.contentDetails?.videoPublishedAt;
     const info = item?.snippet;
-    if (typeof id !== "string" || !isValidVideoId(id) || !date || !Number.isFinite(Date.parse(date)) ||
+    if (typeof id !== "string" || !isValidVideoId(id) || typeof date !== "string" || !Number.isFinite(Date.parse(date)) ||
         info?.videoOwnerChannelId !== channel.id || typeof info.title !== "string") continue;
     entries.push({videoId:id, channelId:channel.id, channelTitle:channel.title, title:sanitizeText(info.title),
       url:buildWatchUrl(id), publishedAt:new Date(date).toISOString(),

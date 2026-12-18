@@ -167,12 +167,13 @@ export class OpenTubeDashboardView extends ItemView {
     if (this.saveWarning.hidden) return;
     this.saveWarning.createSpan({ text: "Changes are unsaved. Retry before closing Obsidian or export a JSON backup." });
     const retry = this.saveWarning.createEl("button", { text: "Retry save" });
-    retry.addEventListener("click", async () => {
+    retry.addEventListener("click", () => {
       retry.disabled = true;
-      if (!(await this.plugin.store.retrySave())) {
+      void this.plugin.store.retrySave().catch(() => false).then(saved => {
+        if (saved) return;
         new Notice("Still unable to save. Check vault permissions and free space.");
         retry.disabled = false;
-      }
+      });
     });
   }
 
@@ -646,17 +647,15 @@ export class OpenTubeDashboardView extends ItemView {
       text: "Clear New in results",
       attr: { title: "Mark all matching New videos as Unwatched, including results below Load more" },
     });
-    clearNewBtn.addEventListener("click", async () => {
-      try {
-        const changed = await this.plugin.store.markNewAsUnwatched(
-        new Set(this.visibleVideos.map(video => video.id)),
-      );
-      new Notice(
-        changed > 0
-          ? `Moved ${changed} video${changed === 1 ? "" : "s"} from New to Unwatched.`
-          : "No New videos to clear.",
-      );
-      } catch (e) { new Notice(String(e)); }
+    clearNewBtn.addEventListener("click", () => {
+      const ids = new Set(this.visibleVideos.map(video => video.id));
+      void this.plugin.store.markNewAsUnwatched(ids).then(changed => {
+        new Notice(
+          changed > 0
+            ? `Moved ${changed} video${changed === 1 ? "" : "s"} from New to Unwatched.`
+            : "No New videos to clear.",
+        );
+      }).catch((error: unknown) => { new Notice(String(error)); });
     });
 
     const addBtn = actions.createEl("button", {
@@ -720,11 +719,13 @@ export class OpenTubeDashboardView extends ItemView {
       attr: { "aria-label": "Open Obsidian Base", title: "Create / Open OpenTube Videos.base" },
     });
     setIcon(baseBtn, "table");
-    baseBtn.addEventListener("click", async () => {
-      const path = await this.plugin.ensureVideoBase();
-      if (!path) return;
-      const file = this.app.vault.getAbstractFileByPath(path);
-      if (file instanceof TFile) await this.app.workspace.getLeaf("tab").openFile(file);
+    baseBtn.addEventListener("click", () => {
+      void (async () => {
+        const path = await this.plugin.ensureVideoBase();
+        if (!path) return;
+        const file = this.app.vault.getAbstractFileByPath(path);
+        if (file instanceof TFile) await this.app.workspace.getLeaf("tab").openFile(file);
+      })().catch(() => { new Notice("OpenTube couldn’t complete this action."); });
     });
   }
 
@@ -1370,13 +1371,13 @@ export class OpenTubeDashboardView extends ItemView {
     const modal = new Modal(this.app);
     modal.titleEl.setText("Play with…");
     modal.contentEl.createEl("p", { text: video.title });
-    const option = (label: string, description: string, action: () => void) => {
+    const option = (label: string, description: string, action: () => void | Promise<void>) => {
       const row = modal.contentEl.createDiv({ cls: "opentube-player-choice" });
       row.createEl("button", { text: label }).onclick = () => {
         modal.close();
-        action();
+        void action();
       };
-      row.createEl("span", { text: description });
+      row.createSpan({ text: description });
     };
     option("Default browser", "For Premium, sign in to YouTube in your browser.", () => void this.openVideoOnYouTube(video));
     if (Platform.isMacOS) {

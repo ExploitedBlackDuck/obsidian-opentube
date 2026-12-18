@@ -8,3 +8,6 @@ registerHooks({
     return next(specifier, context);
   }
 });
+
+// The desktop host provides browser timers.
+globalThis.window ??= { setTimeout, clearTimeout };

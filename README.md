@@ -6,17 +6,19 @@ Follow YouTube channels, keep a watch list and turn a moment in a video into a M
 
 *To see video artwork like this, turn on **Load remote thumbnails** in **Settings → OpenTube**. It’s [off by default for privacy](docs/GUIDE.md#show-youtube-thumbnails).*
 
-**2.0.0 is a release candidate.** It hasn't been submitted to Obsidian Community Plugins yet. This repository contains the Obsidian plugin. The standalone Rust app is a separate project.
+**OpenTube 2.0.0 is for Obsidian desktop.** The optional DuckDuckGo shortcut uses a desktop API to open the Mac app. This repository contains the Obsidian plugin. The standalone Rust app is a separate project.
 
-[Install the test build](#install-the-test-build) · [Illustrated guide](docs/GUIDE.md) · [FAQ](docs/GUIDE.md#frequently-asked-questions) · [Troubleshooting](docs/GUIDE.md#troubleshooting) · [Share feedback](docs/COMMUNITY_TESTING.md)
+[Install OpenTube](#install-opentube) · [Illustrated guide](docs/GUIDE.md) · [FAQ](docs/GUIDE.md#frequently-asked-questions) · [Troubleshooting](docs/GUIDE.md#troubleshooting) · [Share feedback](docs/COMMUNITY_TESTING.md)
 
-## Install the test build
+## Install OpenTube
 
-The plugin declares **Obsidian 1.5.0 or later**. We’ve tested it on macOS with Obsidian 1.15.1. We still need reports for 1.5.0, Windows, Linux, iOS and Android. [See the test results](docs/TEST_REPORT.md).
+The plugin declares **Obsidian 1.5.0 or later**. We’ve tested it on macOS with Obsidian 1.15.1. We still need reports for 1.5.0, Windows and Linux. [See the test results](docs/TEST_REPORT.md).
 
 Already installed? [Update or remove OpenTube safely](docs/GUIDE.md#update-or-remove-opentube).
 
-Use a new vault without private notes or sync. Only enable code you trust.
+In **Settings → Community plugins → Browse**, search for **OpenTube**. If it’s listed, select **Install** and then **Enable**.
+
+If the listing isn’t available yet, follow these manual installation steps in a new vault without private notes or sync. Only enable code you trust.
 
 1. Download the [2.0.0 test kit](https://github.com/ExploitedBlackDuck/obsidian-opentube/raw/refs/heads/main/release/opentube-test-kit-2.0.0.zip) and unzip it.
 2. Close the test vault. Copy the whole `opentube` folder into `.obsidian/plugins/` inside that vault. Create the plugins folder if needed. On Mac, press **Command + Shift + .** in Finder to show hidden folders.

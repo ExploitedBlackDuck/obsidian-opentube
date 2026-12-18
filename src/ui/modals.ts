@@ -61,7 +61,7 @@ export class AddChannelModal extends Modal {
             void this.submit(statusEl);
           }
         });
-        setTimeout(() => text.inputEl.focus(), 20);
+        window.setTimeout(() => text.inputEl.focus(), 20);
       });
 
     const collections = this.store.listCollections();
@@ -194,7 +194,7 @@ export class CollectionModal extends Modal {
         .onChange((v) => {
           this.name = v;
         });
-      setTimeout(() => text.inputEl.focus(), 20);
+      window.setTimeout(() => text.inputEl.focus(), 20);
     });
 
     const excludedIds = this.editing
@@ -525,7 +525,7 @@ export class ImportExportModal extends Modal {
       };
       reader.onerror = () => statusEl.setText("Couldn’t read this file.");
       reader.onload = () => {
-        importTextArea.value = String(reader.result ?? "");
+        importTextArea.value = typeof reader.result === "string" ? reader.result : "";
       };
       reader.readAsText(file);
     });
@@ -640,7 +640,7 @@ export class ImportExportModal extends Modal {
     this.contentEl.ownerDocument.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 }
 

@@ -21,6 +21,7 @@ it("waits for an explicit choice and only dispatches the selected player", async
   const controls = new Map<string, {onclick?: () => void}>();
   const content = {
     createDiv: () => content,
+    createSpan: (opts: {text: string}) => content.createEl("span", opts),
     createEl(tag: string, opts: {text: string}) {
       expect(tag).not.toBe("iframe");
       const button = {};

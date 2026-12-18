@@ -132,9 +132,9 @@ export class ObsidianHttpClient implements HttpClient {
     // Prevent unhandled rejection if a timed-out transport rejects later
     requestPromise.catch(() => {});
 
-    let timerId: ReturnType<typeof setTimeout> | undefined;
+    let timerId: number | undefined;
     const timeoutPromise = new Promise<never>((_, reject) => {
-      timerId = setTimeout(() => {
+      timerId = window.setTimeout(() => {
         reject(
           new HttpNetworkError(
             `Request timed out after ${timeoutMs}ms`,
@@ -164,7 +164,7 @@ export class ObsidianHttpClient implements HttpClient {
         throw error;
       }
       if (error && typeof error === "object" && "status" in error) {
-        const status = Number((error as { status: unknown }).status);
+        const status = Number(error.status);
         throw new HttpNetworkError(
           `HTTP error ${status} fetching ${validated.hostname}`,
           validated.toString(),
@@ -175,7 +175,7 @@ export class ObsidianHttpClient implements HttpClient {
       throw new HttpNetworkError("Network failure while contacting YouTube.", validated.toString());
     } finally {
       if (timerId !== undefined) {
-        clearTimeout(timerId);
+        window.clearTimeout(timerId);
       }
     }
   }

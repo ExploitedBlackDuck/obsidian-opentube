@@ -2,11 +2,11 @@
 
 I’m looking for people who can try one short test in a disposable vault. OpenTube follows public YouTube channels and saves timestamped notes. You don’t need a Google API key or a Google account for the basic workflow.
 
-I’ve verified playback in Obsidian 1.15.1 and Duck Player on one Mac. I’d especially like reports from Windows, Linux, iOS and Android, plus anyone already running Obsidian 1.5.0. Please don’t downgrade your daily vault.
+I’ve verified playback in Obsidian 1.15.1 and Duck Player on one Mac. I’d especially like reports from Windows and Linux, plus anyone already running Obsidian 1.5.0. Please don’t downgrade your daily vault.
 
 ## Get started
 
-This is a test build. Only install code you trust. Use a new local vault without personal files or sync. With the vault closed, copy the supplied opentube folder into .obsidian/plugins/ in that vault. Reopen it and enable OpenTube in Community plugins. If your device can’t install a local plugin easily, skip that test.
+This version runs on desktop only. Only install code you trust. Use a new local vault without personal files or sync. With the vault closed, copy the supplied opentube folder into .obsidian/plugins/ in that vault. Reopen it and enable OpenTube in Community plugins. If your device can’t install a local plugin easily, skip that test.
 
 Adding a channel or refreshing contacts YouTube. Remote thumbnails and playback can make additional requests. Browser playback may affect watch history. Leave API keys blank. Never enter a password in OpenTube.
 

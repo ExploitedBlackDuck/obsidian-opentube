@@ -1,6 +1,6 @@
-# OpenTube 2.0.0 candidate checklist
+# OpenTube 2.0.0 release checklist
 
-This candidate is available for testing. It has not been submitted to the community directory.
+The GitHub release and Obsidian Community directory listing are separate. Check the directory for current availability.
 
 ## Repeatable checks
 
@@ -21,7 +21,7 @@ node scripts/package-release.mjs
 
 The package script generates a fictional demonstration vault. Test in a disposable copy. The optional OpenMarks probe needs a separate trusted source checkout.
 
-## Candidate status
+## Release status
 
 Feature development is frozen. The feature work from 1.9.4 through 1.9.7 is combined in 2.0.0. See [test results](TEST_REPORT.md) for verification and outstanding checks.
 
@@ -51,7 +51,7 @@ npm run lint:obsidian
 1. Run the desktop suite with npm run test:e2e. The manual light and dark Mac layout checks passed. Verify the minimum app version separately.
 2. Start with an empty vault. Verify the startup text and network preferences. Add a public channel, refresh twice and restart. The Mac embed, Duck Player and timestamp link passed. Collect optional Premium and device results using [the tester guide](COMMUNITY_TESTING.md).
 3. Export a JSON backup, restore into a second disposable vault, compare counts and verify both conflict choices. Copy Markdown notes independently.
-4. The OpenMarks 0.2.15 live pair passed on macOS. Repeat save, reopen and duplicate checks if either plugin changes. Check touch controls and file import/export on iOS and Android.
+4. The OpenMarks 0.2.15 live pair passed on macOS. Repeat save, reopen and duplicate checks if either plugin changes. Mobile is outside the scope of this desktop release.
 5. The optional adapter uses internal OpenMarks storage methods. Recheck compatibility on upgrades. Run Obsidian-specific lint and resolve outstanding findings. The local metadata check doesn't establish directory eligibility or name availability.
 6. Confirm author attribution, a public repository and unique directory ID. Publish only with authorization. Use tag 2.0.0 and attach main.js, manifest.json and styles.css individually. Submit through the community directory and resolve automated feedback.
 

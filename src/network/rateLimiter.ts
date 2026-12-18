@@ -28,7 +28,7 @@ export interface RateLimiterMetrics {
 }
 
 const defaultSleep = (ms: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
+  new Promise((resolve) => window.setTimeout(resolve, ms));
 
 export function clampRateLimitConfig(config: RateLimitConfig): RateLimitConfig {
   const maxConcurrentRequests = Math.max(
@@ -95,7 +95,7 @@ export class HostRateLimiter {
     return new Promise<T>((resolve, reject) => {
       this.queue.push({
         host,
-        fn: fn as () => Promise<unknown>,
+        fn,
         resolve: resolve as (value: unknown) => void,
         reject,
       });
