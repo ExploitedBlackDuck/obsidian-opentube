@@ -71,7 +71,6 @@ const includeEntries = [
   "eslint.config.mjs",
   "styles.css",
   "README.md",
-  "CHANGELOG.md",
   "LICENSE",
 ];
 
