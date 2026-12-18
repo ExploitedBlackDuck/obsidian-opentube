@@ -2,11 +2,13 @@
 
 Follow YouTube channels, keep a watch list and turn a moment in a video into a Markdown note. Your queue stays in your vault. You don't need a Google account or API key.
 
+![OpenTube’s Unwatched Queue in Obsidian with YouTube thumbnails from Dave’s Garage, Paolo fromTOKYO and 3Blue1Brown](docs/screenshots/thumbnails.jpg)
+
+*To see video artwork like this, turn on **Load remote thumbnails** in **Settings → OpenTube**. It’s [off by default for privacy](docs/GUIDE.md#show-youtube-thumbnails).*
+
 **2.0.0 is a release candidate.** It hasn't been submitted to Obsidian Community Plugins yet. This repository contains the Obsidian plugin. The standalone Rust app is a separate project.
 
 [Install the test build](#install-the-test-build) · [Illustrated guide](docs/GUIDE.md) · [Share feedback](docs/COMMUNITY_TESTING.md)
-
-![OpenTube's compact list with collections, video filters and Watch Later controls](docs/screenshots/list.jpg)
 
 ## Install the test build
 
