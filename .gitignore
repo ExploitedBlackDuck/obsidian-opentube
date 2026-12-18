@@ -1,0 +1,13 @@
+node_modules/
+.DS_Store
+main.js
+demo-vault/.obsidian/plugins/opentube/main.js
+docs/test-results.json
+release/*.zip
+release/.staging-*
+.obsidian-cache/
+test-results/
+
+demo-vault/
+release/*
+!release/opentube-test-kit-2.0.0.zip
