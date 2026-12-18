@@ -1,6 +1,6 @@
 # Using OpenTube in Obsidian
 
-[Install and add your first channel](../README.md) · [Playback](#choose-a-player) · [Notes](#take-notes) · [Backups](#back-up-your-library) · [Privacy](#privacy-and-network-access)
+[Install and add your first channel](../README.md) · [Playback](#choose-a-player) · [Notes](#take-notes) · [Backups](#back-up-your-library) · [Privacy](#privacy-and-network-access) · [Updates and removal](#update-or-remove-opentube) · [FAQ](#frequently-asked-questions) · [Troubleshooting](#troubleshooting)
 
 ## Show YouTube thumbnails
 
@@ -8,9 +8,9 @@ Open **Settings → OpenTube** and turn on **Load remote thumbnails**. Return to
 
 ![Dave’s Garage in OpenTube with thumbnails for the Lincoln Mark III, PDP-11 packet loss and GPU driving simulation videos](screenshots/garage.jpg)
 
-OpenTube starts with thumbnails off because loading them contacts YouTube’s image servers. If you see a channel name in place of an image, check the setting and your connection. The examples below show how the dashboard looks with thumbnails off.
+OpenTube starts with thumbnails off because loading them contacts YouTube’s image servers. If you see a channel name in place of an image, check the setting and your connection. The dark grid under **Organize your queue** shows the local placeholders.
 
-*These screenshots show OpenTube 2.0.0 on macOS. The thumbnail examples use public videos with sample viewing statuses. The other examples use fictional subscriptions and a simulated feed failure.*
+*These screenshots show OpenTube 2.0.0 on macOS. The demo vault combines public videos with sample viewing statuses and fictional subscriptions. The feed failure is simulated.*
 
 ## Organize your queue
 
@@ -21,6 +21,23 @@ Open **Unwatched Queue** to decide what to watch. The panel button beside the he
 Press **V** to switch between the grid and compact list. **Continue watching** lists videos you marked **Watching**. You control the status yourself. OpenTube doesn't record playback position.
 
 ![Compact rows with viewing status and action buttons](screenshots/list.jpg)
+
+### Save a video for later
+
+Select a video and press **L**, or click its clock button. Open **Watch Later** in the sidebar to find it again. Use the same control to remove it from that list. The video stays in your library.
+
+![Watch Later in light mode with six saved videos across three channels](screenshots/later.jpg)
+
+Press **V** to compare the same queue in a compact list. Choose **All Videos** to include videos outside Watch Later.
+
+![Compact Watch Later list with thumbnails and a clock button on each row](screenshots/compact.jpg)
+
+<details>
+<summary>See the full library in light mode</summary>
+
+![All Videos in light mode with the note and bookmark icons highlighted on a Dave’s Garage video](screenshots/light.jpg)
+
+</details>
 
 ## Change a subscription
 
@@ -61,6 +78,10 @@ Choose **Play with…** for one video or set **Default playback** to **Ask every
 
 ![Default browser, DuckDuckGo for Mac, In Obsidian and Copy link](screenshots/playback.jpg)
 
+Clicking a title or pressing **Enter** uses **Settings → OpenTube → Default playback**. The play button always opens the chooser. Select **In Obsidian** to load the preview, then press play to start. If YouTube blocks the embed, choose **Open in browser**.
+
+![Dave’s Garage in the embedded YouTube preview with Open in browser and Close player controls](screenshots/embed.jpg)
+
 Use your signed-in browser for Premium. On macOS, **DuckDuckGo for Mac** sends the video URL to the installed DuckDuckGo app. Configure Duck Player there. Its settings don't apply to the embedded player. If the app can't open, choose a different player manually.
 
 ## Take notes
@@ -69,11 +90,29 @@ Open **Video details** with the information button. Enter the timestamp under **
 
 ![A timestamp and comment in the Video notes fields](screenshots/timestamp.jpg)
 
+### Find your note and add a second timestamp
+
+OpenTube saves a Markdown file in `OpenTube/Videos` by default. Its name includes the publication date, title and video ID. Choose **Settings → OpenTube → Video notes folder** to change where new notes go. Existing links keep their original paths.
+
+![A finished packet loss note in reading view with a clickable 1:23 timestamp under Personal Notes](screenshots/note.jpg)
+
+To add another thought, reopen **Video details** for the same video. Enter a new time such as `4:10` and a comment, then select **Append / Open Note**. OpenTube adds the entry at the end of the linked note. You can also use `1:02:03` for longer videos or leave the time blank for plain text.
+
+Keep the `video_id` property intact. OpenTube checks it before updating an existing file. It refreshes managed properties such as `status` and `watch_later`. Write your own observations in the note body.
+
+### View notes in Bases
+
 With Obsidian Bases available, choose **Open Obsidian Base** on the dashboard to view video notes in a table. The table shows notes you've created. Existing Base files stay intact.
 
 ![A video note listed by publication date, title and channel in Bases](screenshots/bases.jpg)
 
-For bookmarks, enable OpenMarks saving in **Settings → OpenTube** and press **B** on a video. **OpenMarks plugin only** requires the [Obsidian plugin](https://github.com/ExploitedBlackDuck/OpenMarks). **Auto** can save a standalone Markdown bookmark if the integration isn't available. OpenMarks doesn't automatically index that fallback folder.
+### Save a bookmark with OpenMarks
+
+To save the video URL as a bookmark, enable OpenMarks saving in **Settings → OpenTube** and press **B** on a video. **OpenMarks plugin only** requires the [Obsidian plugin](https://github.com/ExploitedBlackDuck/OpenMarks). **Auto** can save a standalone Markdown bookmark if the integration isn't available. OpenMarks doesn't automatically index that fallback folder.
+
+Open OpenMarks in the same vault and search for the video title. The bookmark points to the public video. The timestamp and your comments stay in the separate video note.
+
+![OpenMarks showing the saved packet loss video in the Dave’s Garage collection](screenshots/openmarks.jpg)
 
 ## Back up your library
 
@@ -86,6 +125,20 @@ To restore JSON, select the file, choose **Preview import**, review conflicts an
 Before bulk edits, removals, cleanup and library merges, OpenTube verifies a recovery copy. It rotates three files in the plugin folder. Use **Import / Export → Local recovery copies** to preview a merge. Recovery copies omit settings and note contents. Individual status changes and regular checks don't trigger copies.
 
 **Watched video retention** starts at **Keep all**. A shorter period enables manual review of older archived watched entries. Cleanup requires confirmation and protects current entries, Watch Later, linked notes and bookmarks. Earlier backups may still contain removed items.
+
+## Update or remove OpenTube
+
+**Back up first.** Export the library as JSON and copy your notes, bookmarks and any custom Base files separately. Keep a private backup of the vault including its configuration folder. The default plugin folder is `.obsidian/plugins/opentube/`. It holds `data.json` and any local recovery copies.
+
+### Update a manual installation
+
+1. Unzip the new test kit outside the vault. Close the vault before copying files.
+2. In the existing plugin folder, replace only `main.js`, `manifest.json` and `styles.css`. Keep `data.json` and the recovery files. Replacing the entire folder can erase them.
+3. Reopen the vault. Check the version in **Settings → Community plugins**. Open the dashboard and verify a channel, a viewing status and a linked note before discarding any backup.
+
+### Disable or uninstall
+
+To pause OpenTube, switch it off in **Settings → Community plugins**. To remove it after backing up, use **Uninstall** for OpenTube there. Treat everything in the plugin folder as disposable during uninstall. Your ordinary Markdown notes outside that folder remain readable. To use the queue again after reinstalling, [merge your JSON backup](#back-up-your-library).
 
 ## Privacy and network access
 
@@ -104,5 +157,41 @@ Open **Privacy and activity** for session counts. They reset when the plugin rel
 Press **?** on the dashboard for the complete list. Try **J** and **K** to move, **Enter** to open, **L** for Watch Later and **N** for a note.
 
 ![Keyboard reference for navigation, status, bookmarks and notes](screenshots/shortcuts.jpg)
+
+## Frequently asked questions
+
+**Do I need a Google account or API key?** No. Follow public channels and take notes without either. Only the optional Google history import needs a key.
+
+**Why do I see about 15 videos instead of 30?** Each public feed typically exposes about 15 recent uploads. Two feeds can overlap. OpenTube keeps earlier discoveries, but it can miss uploads between checks. [Find older videos](#find-older-videos).
+
+**Can I bring my YouTube subscriptions?** Yes. Choose **Import / Export** and preview your subscriptions CSV. Confirm the import, then refresh. This imports channel subscriptions without signing in to YouTube inside OpenTube.
+
+**Can I use YouTube Premium?** Choose **Default browser** and sign in to YouTube there. The embedded player may use a different session. Never paste a password or cookies into OpenTube.
+
+**Does OpenTube block ads?** No. Duck Player is an option in DuckDuckGo for Mac. OpenTube can’t guarantee ad-free playback.
+
+**Can Google see my activity?** Requests for feeds, artwork or playback reach external services. A signed-in browser may also record views. [Check which actions connect](#privacy-and-network-access).
+
+**What works offline?** You can browse previously collected entries, change their status and read or write local notes. New uploads, remote artwork and streaming need a connection.
+
+**What if a creator removes a video?** The entry and your Markdown notes can remain, but the link may stop playing. OpenTube doesn’t archive the video itself.
+
+**Does the queue sync across devices?** OpenTube has no built-in sync. A vault sync service may copy plugin data depending on your settings. A copy of your notes alone won’t transfer your queue. Use [JSON export and merge](#back-up-your-library) to move it manually.
+
+**What survives uninstalling?** Notes in ordinary vault folders remain. Export your queue before uninstalling because the plugin folder can be removed. [See removal steps](#disable-or-uninstall).
+
+## Troubleshooting
+
+| Symptom | What to try |
+| --- | --- |
+| OpenTube is missing from Community plugins | Check for a nested `opentube/opentube` folder. The three plugin files belong directly in `.obsidian/plugins/opentube/`. Reopen the vault and enable the plugin. |
+| A channel looks empty | Choose **All Videos**, clear the search and filters, then check **Channel health**. Try the plain channel handle if the experimental `/videos` feed failed. |
+| New uploads don’t appear | Choose **Refresh Channel**. For scheduled checks, keep the vault open, enable automatic refresh and make sure the channel isn’t paused. |
+| Cards show names instead of artwork | [Enable remote thumbnails](#show-youtube-thumbnails). Check whether your network permits YouTube images. Local placeholders still work offline. |
+| An embedded video won’t play | Choose **Open in browser**. If it also fails there, check whether YouTube still makes the video available to you. |
+| A note won’t update | Check the linked file’s location and `video_id`. Restore the matching file from backup if it moved. Avoid changing an unrelated note’s ID. |
+| A save fails | Keep the vault open. Try **Retry save** and export a JSON backup before restarting. |
+
+For ordinary bugs, [share a short report](COMMUNITY_TESTING.md). For a possible vulnerability, follow the [security reporting instructions](SECURITY.md).
 
 [Back to setup](../README.md) · [Help test OpenTube](COMMUNITY_TESTING.md)
