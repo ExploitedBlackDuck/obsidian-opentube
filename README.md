@@ -8,9 +8,13 @@ Follow YouTube channels, keep a watch list and turn a moment in a video into a M
 
 **2.0.0 is a release candidate.** It hasn't been submitted to Obsidian Community Plugins yet. This repository contains the Obsidian plugin. The standalone Rust app is a separate project.
 
-[Install the test build](#install-the-test-build) · [Illustrated guide](docs/GUIDE.md) · [Share feedback](docs/COMMUNITY_TESTING.md)
+[Install the test build](#install-the-test-build) · [Illustrated guide](docs/GUIDE.md) · [FAQ](docs/GUIDE.md#frequently-asked-questions) · [Troubleshooting](docs/GUIDE.md#troubleshooting) · [Share feedback](docs/COMMUNITY_TESTING.md)
 
 ## Install the test build
+
+The plugin declares **Obsidian 1.5.0 or later**. We’ve tested it on macOS with Obsidian 1.15.1. We still need reports for 1.5.0, Windows, Linux, iOS and Android. [See the test results](docs/TEST_REPORT.md).
+
+Already installed? [Update or remove OpenTube safely](docs/GUIDE.md#update-or-remove-opentube).
 
 Use a new vault without private notes or sync. Only enable code you trust.
 
@@ -33,21 +37,33 @@ Use a new vault without private notes or sync. Only enable code you trust.
 
 ## Watch and take notes
 
-- Click a title to open the default browser. Choose **Play with…** to try **In Obsidian** or DuckDuckGo for Mac. If a video won't play inside Obsidian, use your browser.
+- Click a title to use your preferred player. It starts as your default browser. The play button always lets you choose a player, including **In Obsidian** or DuckDuckGo for Mac. If a video won't play inside Obsidian, use your browser.
 - For **YouTube Premium**, sign in to YouTube in your default browser. OpenTube doesn't accept passwords, import cookies or block ads. Embedded playback and Duck Player don't guarantee ad-free viewing or anonymity.
 - Open **Video details**, enter a timestamp like `1:23` and write a comment. Choose **Create Note** or **Append / Open Note**. The link takes you back to that moment.
 - Press **L** to save a selection for later or **W** to toggle watched status. Your status doesn't sync with YouTube.
 
-![Video details with a timestamp and a note about research](docs/screenshots/timestamp.jpg)
+![A finished Obsidian note with a clickable 1:23 link and a packet loss troubleshooting question](docs/screenshots/note.jpg)
+
+You’ll find your Markdown notes in `OpenTube/Videos` by default. You can read and edit them even after removing the plugin. [See how to add another timestamp](docs/GUIDE.md#take-notes).
 
 ## Privacy and backups
 
-Adding and checking channels sends requests to YouTube. Optional thumbnails, playback and history imports can also contact Google. OpenTube doesn't collect analytics or download video files. [See what connects and when](docs/GUIDE.md#privacy-and-network-access).
+OpenTube stores your queue in the vault. It doesn’t collect analytics or download videos for offline viewing.
+
+| When you… | What connects and why |
+| --- | --- |
+| Add or refresh a channel | YouTube resolves the channel and supplies recent uploads. Scheduled and startup checks are off by default. |
+| Enable thumbnails | YouTube image servers such as `i.ytimg.com` supply artwork. Thumbnails are off by default. |
+| Open a player | The embedded player loads `youtube-nocookie.com`. An external player receives the video link. Google may receive requests in either case. |
+| Import older uploads with an API key | Google’s YouTube Data API receives the key and channel request. OpenTube doesn’t save the key. This step is optional. |
+| Save to OpenMarks | The optional OpenMarks plugin may request site icons under its own settings. |
+
+[Review network activity and local storage](docs/GUIDE.md#privacy-and-network-access).
 
 Keep your library exports and recovery copies private. They can include subscriptions and viewing history. Back up your Markdown notes separately.
 
 ## Help and development
 
-[Illustrated guide](docs/GUIDE.md) · [Testing checklist](docs/COMMUNITY_TESTING.md) · [Report a problem](https://github.com/ExploitedBlackDuck/obsidian-opentube/issues) · [Build and release checks](docs/RELEASE.md) · [Changes](CHANGELOG.md) · [MIT license](LICENSE)
+[Illustrated guide](docs/GUIDE.md) · [Testing checklist](docs/COMMUNITY_TESTING.md) · [Report a security concern](docs/SECURITY.md) · [Report a bug](https://github.com/ExploitedBlackDuck/obsidian-opentube/issues) · [Build and release checks](docs/RELEASE.md) · [Changes](CHANGELOG.md) · [MIT license](LICENSE)
 
 The optional [OpenMarks plugin for Obsidian](https://github.com/ExploitedBlackDuck/OpenMarks) lets you save videos as bookmarks.
