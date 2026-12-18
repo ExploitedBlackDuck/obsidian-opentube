@@ -38,9 +38,6 @@ function visit(node) {
       if (!api) continue;
       seen.add(declaration);
       if (version(api)>version(manifest.minAppVersion)) {
-        const condition = ts.findAncestor(node, ts.isIfStatement);
-        if (node.text === "revealLeaf" && condition?.expression.getText() === 'typeof workspace.revealLeaf === "function"' &&
-            condition.elseStatement?.getText().includes("workspace.setActiveLeaf(")) continue;
         newer.add(node.text+" "+api);
       }
     }

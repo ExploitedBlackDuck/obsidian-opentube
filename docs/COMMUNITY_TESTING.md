@@ -1,8 +1,8 @@
-# Help test OpenTube 2.0.0 for Obsidian
+# Help test OpenTube 2.0.1 for Obsidian
 
 I’m looking for people who can try one short test in a disposable vault. OpenTube follows public YouTube channels and saves timestamped notes. You don’t need a Google API key or a Google account for the basic workflow.
 
-I’ve verified playback in Obsidian 1.15.1 and Duck Player on one Mac. I’d especially like reports from Windows and Linux, plus anyone already running Obsidian 1.5.0. Please don’t downgrade your daily vault.
+I’ve verified playback in Obsidian 1.15.1 and Duck Player on one Mac. I’d especially like reports from Windows and Linux, plus anyone already running Obsidian 1.7.2. Please don’t downgrade your daily vault.
 
 ## Get started
 

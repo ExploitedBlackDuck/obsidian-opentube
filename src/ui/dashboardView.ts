@@ -1028,7 +1028,7 @@ export class OpenTubeDashboardView extends ItemView {
     const isSelected = this.controller.state.selectedVideoId === video.id;
     const settings = this.plugin.store.getSettings();
 
-    const item = this.contentElArea.ownerDocument.createElement("article");
+    const item = this.contentElArea.ownerDocument.createDocumentFragment().createEl("article");
     item.className = `opentube-video ${isGrid ? "is-grid" : "is-list"} status-${video.watchStatus}${isSelected ? " is-selected" : ""}`;
     item.dataset.videoId = video.id;
 
@@ -1138,8 +1138,10 @@ export class OpenTubeDashboardView extends ItemView {
     if (this.selecting) {
       const box = actions.createEl("input",{type:"checkbox",attr:{"aria-label":"Select "+video.title}});
       box.checked = this.checked.has(video.id);
+      item.classList.toggle("ot-checked", box.checked);
       box.onclick = event => event.stopPropagation();
       box.onchange = () => {
+        item.classList.toggle("ot-checked", box.checked);
         if (box.checked) this.checked.add(video.id);
         else this.checked.delete(video.id);
         this.renderBulk();

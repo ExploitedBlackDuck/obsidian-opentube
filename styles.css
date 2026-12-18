@@ -2,8 +2,8 @@
  * Uses Obsidian native CSS theme variables for seamless Light & Dark mode support.
  */
 
-.opentube-view-container {
-  padding: 0 !important;
+.view-content.opentube-view-container {
+  padding: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -318,9 +318,9 @@
   height: 14px;
 }
 
-.opentube-search-input {
+.opentube-dashboard .opentube-filters input.opentube-search-input {
   width: 100%;
-  padding-left: 28px !important;
+  padding-left: 28px;
   height: 28px;
 }
 
@@ -759,7 +759,7 @@
 .opentube-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,265px),1fr)); gap:16px; }
 .opentube-video { border-radius:14px; }
 .opentube-video-actions { flex-wrap:wrap; }
-.opentube-thumb-placeholder { background:linear-gradient(140deg,var(--background-secondary-alt),var(--background-primary)); background:linear-gradient(140deg,color-mix(in srgb,var(--interactive-accent) 19%,var(--background-secondary)),var(--background-primary)); }
+.opentube-thumb-placeholder { background:linear-gradient(140deg,color-mix(in srgb,var(--interactive-accent) 19%,var(--background-secondary)),var(--background-primary)); }
 @container (max-width: 860px) {
   .opentube-dashboard { grid-template-columns:minmax(0,1fr); }
   .opentube-dashboard .opentube-sidebar { display:none; }
@@ -783,7 +783,7 @@
 .ot-saved button { background:transparent; box-shadow:none; font-size:var(--font-ui-small); }
 .ot-saved button:hover { background:var(--background-modifier-hover); }
 .ot-bulk:not(:empty) { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:10px 18px 0; font-size:var(--font-ui-small); }
-.opentube-video:has(input[type=checkbox]:checked) { border-color:var(--interactive-accent); background:var(--background-modifier-active-hover); }
+.opentube-video.ot-checked { border-color:var(--interactive-accent); background:var(--background-modifier-active-hover); }
 .ot-star[aria-pressed=true] svg { fill:var(--color-yellow); color:var(--color-yellow); }
 
 .opentube-dashboard button.ot-nav-button {
@@ -812,9 +812,9 @@
   .opentube-modal .setting-item-control { flex-wrap:wrap; }
 }
 @media (prefers-reduced-motion:reduce) {
-  .opentube-dashboard *, .opentube-dashboard *::before, .opentube-dashboard *::after {
-    transition:none !important;
-    animation:none !important;
+  .opentube-view-container .opentube-dashboard *, .opentube-view-container .opentube-dashboard *::before, .opentube-view-container .opentube-dashboard *::after {
+    transition:none;
+    animation:none;
   }
 }
 .ot-first-use { max-width:48ch; margin:16px auto; padding:14px; background:var(--background-secondary); border-radius:12px; font-size:var(--font-ui-small); }

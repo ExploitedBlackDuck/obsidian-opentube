@@ -1,4 +1,4 @@
-# OpenTube 2.0.0 release checklist
+# OpenTube 2.0.1 release checklist
 
 The GitHub release and Obsidian Community directory listing are separate. Check the directory for current availability.
 
@@ -16,7 +16,7 @@ npm test
 npm audit --omit=dev
 npm audit
 node scripts/package-release.mjs
-(cd release && shasum -a 256 -c opentube-2.0.0-SHA256.txt)
+(cd release && shasum -a 256 -c opentube-2.0.1-SHA256.txt)
 ```
 
 The package script generates a fictional demonstration vault. Test in a disposable copy. The optional OpenMarks probe needs a separate trusted source checkout.
@@ -53,7 +53,7 @@ npm run lint:obsidian
 3. Export a JSON backup, restore into a second disposable vault, compare counts and verify both conflict choices. Copy Markdown notes independently.
 4. The OpenMarks 0.2.15 live pair passed on macOS. Repeat save, reopen and duplicate checks if either plugin changes. Mobile is outside the scope of this desktop release.
 5. The optional adapter uses internal OpenMarks storage methods. Recheck compatibility on upgrades. Run Obsidian-specific lint and resolve outstanding findings. The local metadata check doesn't establish directory eligibility or name availability.
-6. Confirm author attribution, a public repository and unique directory ID. Publish only with authorization. Use tag 2.0.0 and attach main.js, manifest.json and styles.css individually. Submit through the community directory and resolve automated feedback.
+6. Confirm author attribution, a public repository and unique directory ID. Publish only with authorization. Use tag 2.0.1 and attach main.js, manifest.json and styles.css individually. Submit through the community directory and resolve automated feedback.
 
 [Obsidian submission guide](https://docs.obsidian.md/Plugins/Releasing/Submit%20your%20plugin) · [Manifest](https://docs.obsidian.md/Reference/Manifest)
 

@@ -634,10 +634,9 @@ export class ImportExportModal extends Modal {
   private triggerDownload(content: string, filename: string, mimeType: string): void {
     const blob = new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(blob);
-    const a = this.contentEl.ownerDocument.createElement("a");
+    const a = this.contentEl.ownerDocument.body.createEl("a");
     a.href = url;
     a.download = filename;
-    this.contentEl.ownerDocument.body.appendChild(a);
     a.click();
     a.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
