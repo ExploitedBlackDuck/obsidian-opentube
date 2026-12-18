@@ -64,6 +64,6 @@ Keep your library exports and recovery copies private. They can include subscrip
 
 ## Help and development
 
-[Illustrated guide](docs/GUIDE.md) · [Testing checklist](docs/COMMUNITY_TESTING.md) · [Report a security concern](docs/SECURITY.md) · [Report a bug](https://github.com/ExploitedBlackDuck/obsidian-opentube/issues) · [Build and release checks](docs/RELEASE.md) · [Changes](CHANGELOG.md) · [MIT license](LICENSE)
+[Illustrated guide](docs/GUIDE.md) · [Testing checklist](docs/COMMUNITY_TESTING.md) · [Report a security concern](docs/SECURITY.md) · [Report a bug](https://github.com/ExploitedBlackDuck/obsidian-opentube/issues) · [Build and release checks](docs/RELEASE.md) · [MIT license](LICENSE)
 
 The optional [OpenMarks plugin for Obsidian](https://github.com/ExploitedBlackDuck/OpenMarks) lets you save videos as bookmarks.
