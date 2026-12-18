@@ -2,7 +2,15 @@
 
 [Install and add your first channel](../README.md) · [Playback](#choose-a-player) · [Notes](#take-notes) · [Backups](#back-up-your-library) · [Privacy](#privacy-and-network-access)
 
-These screenshots show 2.0.0 on macOS with fictional subscriptions and a simulated feed failure. Remote thumbnails are off.
+## Show YouTube thumbnails
+
+Open **Settings → OpenTube** and turn on **Load remote thumbnails**. Return to the dashboard and select a channel to see its videos. Press **V** if you’d like to switch from the list to the grid.
+
+![Dave’s Garage in OpenTube with thumbnails for the Lincoln Mark III, PDP-11 packet loss and GPU driving simulation videos](screenshots/garage.jpg)
+
+OpenTube starts with thumbnails off because loading them contacts YouTube’s image servers. If you see a channel name in place of an image, check the setting and your connection. The examples below show how the dashboard looks with thumbnails off.
+
+*These screenshots show OpenTube 2.0.0 on macOS. The thumbnail examples use public videos with sample viewing statuses. The other examples use fictional subscriptions and a simulated feed failure.*
 
 ## Organize your queue
 
