@@ -187,7 +187,14 @@ describe("OpenTube Obsidian Desktop E2E UI Suite", () => {
       const button = document.querySelector<HTMLButtonElement>(".opentube-mode-toggle button");
       if (!button) return "missing grid control";
       const rect = button.getBoundingClientRect();
+      const parents = [];
+      for (let el: HTMLElement | null = button; el; el = el.parentElement) {
+        parents.push([el.className, getComputedStyle(el).display, el.offsetWidth, el.offsetHeight]);
+      }
       return {
+        parents, active: document.activeElement?.className,
+        views: Array.from(document.querySelectorAll(".workspace-leaf")).map(el =>
+          [el.className, el.clientWidth, el.querySelector(".workspace-leaf-content")?.getAttribute("data-type")]),
         position: rect.toJSON(), viewport: [innerWidth, innerHeight], disabled: button.disabled,
         layers: document.elementsFromPoint(rect.x + rect.width/2,rect.y + rect.height/2)
           .slice(0,6).map(el => el.tagName + "." + el.getAttribute("class")),
