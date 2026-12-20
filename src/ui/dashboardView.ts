@@ -1325,8 +1325,10 @@ export class OpenTubeDashboardView extends ItemView {
     if (handled) {
       evt.preventDefault();
       if (isInputFocused && evt.key === "Escape" && this.searchInputEl) {
+        // Keep this Escape in the dashboard. Older hosts can focus a different tab.
+        evt.stopPropagation();
         this.searchInputEl.value = "";
-        this.searchInputEl.blur();
+        this.rootEl.focus({ preventScroll: true });
         this.renderVideoList();
         this.renderFooter();
       }

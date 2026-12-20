@@ -201,6 +201,9 @@ describe("OpenTube Obsidian Desktop E2E UI Suite", () => {
       };
     });
     try {
+      await browser.waitUntil(async () => browser.execute(() =>
+        document.activeElement?.classList.contains("opentube-dashboard") === true
+      ), {timeout: 5000, timeoutMsg: "Escape should return focus to the dashboard"});
       await gridToggle.waitForClickable({timeout: 5000});
       await gridToggle.click();
     } catch (error) {
