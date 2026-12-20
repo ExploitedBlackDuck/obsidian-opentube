@@ -10,7 +10,7 @@ import { clock, formatOf } from "../services/videoFormat";
 import { buildWatchUrl, buildFallbackThumbnailUrl, validateThumbnailUrl } from "../security/urlValidator";
 import { firstNoteGuide, setup, shortcuts, privacy } from "./tools";
 import { HealthModal } from "./health";
-import { Menu, Modal, ItemView, Notice, Platform, TFile, WorkspaceLeaf, setIcon } from "obsidian";
+import { Menu, Modal, ItemView, Notice, Platform, Scope, TFile, WorkspaceLeaf, setIcon } from "obsidian";
 import type OpenTubePlugin from "../main";
 import {
   Channel,
@@ -104,6 +104,13 @@ export class OpenTubeDashboardView extends ItemView {
     private readonly plugin: OpenTubePlugin,
   ) {
     super(leaf);
+    // Obsidian 1.7 can handle Escape before the search input receives keydown.
+    this.scope = new Scope(this.app.scope);
+    this.scope.register([], "Escape", evt => {
+      if (!this.searchInputEl || evt.target !== this.searchInputEl) return;
+      this.handleKeyDown(evt);
+      return false;
+    });
     const settings = this.plugin.store.getSettings();
     this.controller = new DashboardController({
       sidebarSection: "unwatched",

@@ -54,7 +54,9 @@ const obsidianMock = {
       this._lastSaved = data;
     }
   },
+  Scope: class { register() {} },
   ItemView: class {
+    app = { scope: {} };
     constructor(leaf) {
       this.leaf = leaf;
       this.containerEl = { children: [{}, {}] };
