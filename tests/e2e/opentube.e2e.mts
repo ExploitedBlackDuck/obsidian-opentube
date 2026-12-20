@@ -180,7 +180,26 @@ describe("OpenTube Obsidian Desktop E2E UI Suite", () => {
     await browser.keys("Escape");
 
     const gridToggle = await $('button[aria-label="Thumbnail Grid view"]');
-    await gridToggle.click();
+    await browser.waitUntil(async () => await searchInput.getValue() === "" &&
+      (await $$(".opentube-video.is-list")).length === 11,
+      {timeoutMsg: "Escape should restore all 11 videos before switching layouts"});
+    const gridProbe = () => browser.execute(() => {
+      const button = document.querySelector<HTMLButtonElement>(".opentube-mode-toggle button");
+      if (!button) return "missing grid control";
+      const rect = button.getBoundingClientRect();
+      return {
+        position: rect.toJSON(), viewport: [innerWidth, innerHeight], disabled: button.disabled,
+        layers: document.elementsFromPoint(rect.x + rect.width/2,rect.y + rect.height/2)
+          .slice(0,6).map(el => el.tagName + "." + el.getAttribute("class")),
+      };
+    });
+    try {
+      await gridToggle.waitForClickable({timeout: 5000});
+      await gridToggle.click();
+    } catch (error) {
+      console.log("Grid control diagnostics", JSON.stringify(await gridProbe()));
+      throw error;
+    }
     const unwatchedNav = await $(".opentube-nav-item*=Unwatched Queue");
     await unwatchedNav.click();
 
