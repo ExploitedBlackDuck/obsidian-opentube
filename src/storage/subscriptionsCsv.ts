@@ -45,21 +45,25 @@ export function previewSubscriptionsCsv(store: OpenTubeStore, raw: string) {
     throw new Error("Expected a subscriptions CSV with Channel Id, Channel Url and Channel Title columns.");
   }
   const channels = new Map<string, {id: string; title: string; excludeShorts: boolean}>();
-  let duplicates = 0, invalid = 0;
+  let duplicates = 0;
+  const reasons = { columns: 0, ids: 0, urls: 0 };
   for (const row of rows) {
     const id = row[idIndex];
-    if (row.length !== header.length || !isValidChannelId(id)) { invalid++; continue; }
+    if (row.length !== header.length) { reasons.columns++; continue; }
+    if (!isValidChannelId(id)) { reasons.ids++; continue; }
     if (row[urlIndex]) {
       try {
-        const parsed = parseChannelInput(row[urlIndex]);
-        if (parsed.kind !== "channel_id" || parsed.channelId !== id) { invalid++; continue; }
-      } catch { invalid++; continue; }
+        // Treat HTTP channel links as offline identifiers only. Never store or fetch the CSV URL.
+        const link = row[urlIndex].replace(/^http:\/\/(?=(?:www\.)?youtube\.com\/channel\/)/i, "https://");
+        const parsed = parseChannelInput(link);
+        if (parsed.kind !== "channel_id" || parsed.channelId !== id) { reasons.urls++; continue; }
+      } catch { reasons.urls++; continue; }
     }
     if (channels.has(id) || store.getChannel(id)) { duplicates++; continue; }
     channels.set(id, { id, title: sanitizeText(row[titleIndex], 160) || id,
       excludeShorts: store.getSettings().excludeShortsByDefault });
   }
-  return { channels, duplicates, invalid };
+  return { channels, duplicates, invalid: reasons.columns + reasons.ids + reasons.urls, reasons };
 }
 
 export async function importSubscriptionsCsv(store: OpenTubeStore, raw: string) {

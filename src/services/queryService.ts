@@ -96,14 +96,14 @@ export function queryVideos(data: OpenTubeData, query: VideoQuery): VideoItem[] 
     }
 
     // 2. Channel filter
-    if (query.channelId && video.channelId !== query.channelId) {
+    if (query.channelId && video.channelId !== query.channelId && !video.playlistIds?.includes(query.channelId)) {
       continue;
     }
 
     // 3. Collection filter (recursive over nested collections by default)
     if (allowedCollectionIds) {
-      const ch = data.channels[video.channelId];
-      if (!ch || !ch.collectionId || !allowedCollectionIds.has(ch.collectionId)) {
+      if (![video.channelId,...(video.playlistIds ?? [])].some(id =>
+        allowedCollectionIds.has(data.channels[id]?.collectionId ?? ""))) {
         continue;
       }
     }
@@ -133,7 +133,8 @@ export function queryVideos(data: OpenTubeData, query: VideoQuery): VideoItem[] 
       const colName = ch?.collectionId
         ? data.collections[ch.collectionId]?.name ?? ""
         : "";
-      const haystack = `${video.title} ${video.channelTitle} ${video.description} ${video.id} ${colName}`.toLowerCase();
+      const lists = video.playlistIds?.map(id => data.channels[id]?.title).join(" ") ?? "";
+      const haystack = `${video.title} ${video.channelTitle} ${video.description} ${video.id} ${colName} ${lists}`.toLowerCase();
       let allMatch = true;
       for (const token of searchTokens) {
         if (!haystack.includes(token)) {
@@ -227,10 +228,15 @@ export function computeLibraryCounts(data: OpenTubeData): LibraryCounts {
       counts.watchLater += 1;
     }
 
+    for (const id of video.playlistIds ?? []) {
+      counts.totalByChannel[id] = (counts.totalByChannel[id] ?? 0) + 1;
+      if (isNew) counts.newByChannel[id] = (counts.newByChannel[id] ?? 0) + 1;
+      if (isUnwatched) counts.unwatchedByChannel[id] = (counts.unwatchedByChannel[id] ?? 0) + 1;
+    }
     // Roll up counts into the channel's collection and all ancestor collections
-    const ch = data.channels[video.channelId];
-    let colId = ch?.collectionId ?? null;
     const visited = new Set<string>();
+    for (const source of [video.channelId,...(video.playlistIds ?? [])]) {
+    let colId = data.channels[source]?.collectionId ?? null;
     while (colId && !visited.has(colId)) {
       visited.add(colId);
       if (isNew) {
@@ -241,6 +247,7 @@ export function computeLibraryCounts(data: OpenTubeData): LibraryCounts {
           (counts.unwatchedByCollection[colId] ?? 0) + 1;
       }
       colId = data.collections[colId]?.parentId ?? null;
+    }
     }
   }
 

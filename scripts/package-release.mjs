@@ -42,13 +42,6 @@ for (const filename of ["main.js", "manifest.json", "styles.css"]) {
 const pluginZipPath = path.join(releaseDir, `opentube-plugin-${version}.zip`);
 fs.rmSync(pluginZipPath, { force: true });
 execFileSync("zip", ["-rq", pluginZipPath, manifest.id], { cwd: stagingRoot });
-const testerZipPath = path.join(releaseDir, `opentube-test-kit-${version}.zip`);
-fs.copyFileSync(path.join(rootDir, "docs", "COMMUNITY_TESTING.md"), path.join(stagingRoot, "COMMUNITY_TESTING.md"));
-fs.copyFileSync(path.join(rootDir, "LICENSE"), path.join(stagingRoot, "LICENSE"));
-fs.rmSync(testerZipPath, { force: true });
-execFileSync("zip", ["-rq", testerZipPath, manifest.id, "COMMUNITY_TESTING.md", "LICENSE"], { cwd: stagingRoot });
-fs.rmSync(stagingRoot, { recursive: true, force: true });
-
 // 2. Build complete TypeScript source ZIP
 const sourceStagingRoot = path.join(releaseDir, ".staging-source");
 const sourceDir = path.join(sourceStagingRoot, `opentube-source-${version}`);
@@ -99,6 +92,30 @@ for (const entry of includeEntries) {
 
 // Generate fictional records in staging. Never package a working vault.
 execFileSync(process.execPath, [path.join(sourceDir, "scripts", "setup-demo-vault.mjs")]);
+// Only use the just-generated, isolated demo. Keep test data out of the install folder.
+const demo = JSON.parse(fs.readFileSync(path.join(sourceDir,"demo-vault",".obsidian","plugins",manifest.id,"data.json"),"utf8"));
+const {schemaVersion, collections, channels, videos} = demo;
+if (Object.keys(channels).length !== 4 || Object.keys(collections).length !== 4 ||
+    Object.keys(videos).length !== 11 || !videos.dSysVid0001?.watchLater) {
+  throw Error("Update the tester guide for the new demo data before packaging.");
+}
+for (const video of Object.values(videos)) {
+  delete video.notePath;
+  delete video.openMarksRef;
+  video.savedToOpenMarks = false;
+}
+const sampleName = "fictional-library.json";
+fs.writeFileSync(path.join(stagingRoot,sampleName), JSON.stringify({
+  format:"opentube-backup", schemaVersion, exportedAt:"2026-12-19T00:00:00Z",
+  data:{schemaVersion,collections,channels,videos}
+},null,2));
+const testerZipPath = path.join(releaseDir, `opentube-test-kit-${version}.zip`);
+fs.copyFileSync(path.join(rootDir, "docs", "COMMUNITY_TESTING.md"), path.join(stagingRoot, "COMMUNITY_TESTING.md"));
+fs.copyFileSync(path.join(rootDir, "LICENSE"), path.join(stagingRoot, "LICENSE"));
+fs.rmSync(testerZipPath, { force: true });
+execFileSync("zip", ["-rq", testerZipPath, manifest.id, "COMMUNITY_TESTING.md", "LICENSE", sampleName], { cwd: stagingRoot });
+fs.rmSync(stagingRoot, { recursive: true, force: true });
+
 const sourceZipPath = path.join(releaseDir, `opentube-source-${version}.zip`);
 fs.rmSync(sourceZipPath, { force: true });
 execFileSync("zip", ["-rq", sourceZipPath, `opentube-source-${version}`], {

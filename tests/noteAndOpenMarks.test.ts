@@ -229,3 +229,43 @@ describe("Automatic watch properties", () => {
     expect(await vault.read(video.notePath)).toBe(other);
   });
 });
+
+describe("Direct video notes",()=>{
+  it("reuses one path across title changes and a later channel subscription",async()=>{
+    const vault = new MemoryVaultAdapter();
+    const service = new NoteService(vault);
+    const video = buildDemoLibraryData().videos["dSysVid0001"];
+    const path = await service.saveDirectNote(video.id,"My idea",DEFAULT_SETTINGS,"First thought");
+    expect(await vault.read(path)).not.toContain("published:");
+    expect(await service.saveDirectNote(video.id,"New title",DEFAULT_SETTINGS,"Second thought")).toBe(path);
+    expect(await service.saveDirectNote(video.id,"",DEFAULT_SETTINGS)).toBe(path);
+    const result=await service.createOrUpdateVideoNote(video,undefined,"",DEFAULT_SETTINGS);
+    expect(result).toEqual({path,created:false});
+    const body=await vault.read(path);
+    expect(body).toContain("published: 2026-11-24");
+    expect(body).toContain("# My idea");
+    expect(body.match(/First thought|Second thought/g)).toEqual(["First thought","Second thought"]);
+  });
+  it("rejects invalid IDs and never appends to a conflicting file",async()=>{
+    const vault=new MemoryVaultAdapter();
+    const service=new NoteService(vault);
+    await expect(service.saveDirectNote("../not-a-video","",DEFAULT_SETTINGS)).rejects.toThrow();
+    const path=await service.saveDirectNote("dSysVid0001","",DEFAULT_SETTINGS);
+    await vault.modify(path,"Unrelated content");
+    await expect(service.saveDirectNote("dSysVid0001","",DEFAULT_SETTINGS,"test")).rejects.toThrow();
+    expect(await vault.read(path)).toBe("Unrelated content");
+  });
+});
+
+it("keeps a pasted video's quotes with its timestamps and blocks repeat extracts",async()=>{
+  const vault=new MemoryVaultAdapter(), notes=new NoteService(vault);
+  const id="dSysVid0001";
+  const path=await notes.saveDirectNote(id,"Example",DEFAULT_SETTINGS,"My original timestamp");
+  const quote="> First caption\n>\n> [Example · 0:12](https://www.youtube.com/watch?v=dSysVid0001&t=12s)";
+  const save=()=>notes.saveDirectNote(id,"Example",DEFAULT_SETTINGS,quote,true);
+  expect(await save()).toBe(path);
+  await expect(save()).rejects.toThrow("already");
+  const body=await vault.read(path);
+  expect(body).toContain("My original timestamp");
+  expect(body.split(quote)).toHaveLength(2);
+});

@@ -100,11 +100,24 @@ function parseBackup(raw: string): OpenTubeData {
   return normalized;
 }
 
+export class StaleBackupPreview extends Error {
+  constructor() { super("Viewing status changed. Preview the backup again."); }
+}
+
 export function previewBackup(store: OpenTubeStore, raw: string) {
+  return reviewBackup(store,raw).counts;
+}
+
+export function reviewBackup(store: OpenTubeStore, raw: string) {
   const data = parseBackup(raw);
   const videos = Object.values(data.videos);
   const existing = videos.filter(v => store.getVideo(v.id));
-  return {
+  // Compare individual entries, since the conflict count can stay the same.
+  const reviewed = videos.map(({id}) => {
+    const v = store.getVideo(id);
+    return {id, status:v?.watchStatus, later:v?.watchLater, added:v?.watchLaterAddedAt, updated:v?.statusUpdatedAt};
+  });
+  const counts = {
     channels: Object.keys(data.channels).filter(id => !store.getChannel(id)).length,
     videos: videos.length - existing.length,
     conflicts: existing.filter(v => {
@@ -112,6 +125,15 @@ export function previewBackup(store: OpenTubeStore, raw: string) {
       return current.watchStatus !== v.watchStatus || current.watchLater !== v.watchLater;
     }).length,
   };
+  return {counts, validate: () => {
+    for (const row of reviewed) {
+      const v = store.getVideo(row.id);
+      if (row.status !== v?.watchStatus || row.later !== v?.watchLater ||
+          row.added !== v?.watchLaterAddedAt || row.updated !== v?.statusUpdatedAt) {
+        throw new StaleBackupPreview();
+      }
+    }
+  }};
 }
 
 /**
@@ -121,7 +143,7 @@ export function previewBackup(store: OpenTubeStore, raw: string) {
 export async function importLibraryJson(
   store: OpenTubeStore,
   rawJson: string,
-  options: { overwriteExistingStatus?: boolean; importSettings?: boolean } = {},
+  options: { overwriteExistingStatus?: boolean; importSettings?: boolean; validatePreview?: () => void } = {},
 ): Promise<JsonImportResult> {
   const normalized = parseBackup(rawJson);
   for (const channel of Object.values(normalized.channels)) {
@@ -134,6 +156,7 @@ export async function importLibraryJson(
     for (const video of Object.values(normalized.videos)) delete video.thumbnailUrl;
   }
   return store.mergeImportedData(normalized, {
+    validatePreview: options.validatePreview,
     overwriteExistingStatus: options.overwriteExistingStatus ?? false,
     importSettings: options.importSettings ?? false,
   });

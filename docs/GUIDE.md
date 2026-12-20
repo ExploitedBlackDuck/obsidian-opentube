@@ -2,13 +2,32 @@
 
 [Install and add your first channel](../README.md) · [Playback](#choose-a-player) · [Notes](#take-notes) · [Backups](#back-up-your-library) · [Privacy](#privacy-and-network-access) · [Updates and removal](#update-or-remove-opentube) · [FAQ](#frequently-asked-questions) · [Troubleshooting](#troubleshooting)
 
+## Try the 2.4.0 desktop candidate
+
+Choose **Paste video link** to take notes without following a channel. The embedded player can capture time. Use manual timestamps with external players. See [capture shortcuts and draft storage](PREVIEW.md#choose-a-capture-shortcut) and [transcript search](TRANSCRIPTS.md). Import only captions you have permission to keep.
+
+### First-time setup in 2.4.0
+
+The welcome screen shows three steps for taking your first note. You can skip setup and paste a video link right away. To see the walkthrough again, open **Settings → OpenTube → Guided setup → Next**. Close the window to leave your preferences unchanged.
+
+The main settings page covers thumbnails, playback, automatic refresh, the notes folder, the capture shortcut and the dashboard layout. Choose **Advanced settings** for network limits, filters, drafts, cleanup, Bases and OpenMarks. On older versions of Obsidian, expand **Advanced settings** at the bottom of the page.
+
+### Where to find controls in 2.4.0
+
+- Choose **Paste video link → Play in Obsidian**. Start the video, click **Capture time**, write a thought and choose **Save note**.
+- On a card, use **Note** to create or open its Markdown note. The clock toggles **Watch Later**. Choose **…** for **Video details**, viewing status or OpenMarks when enabled.
+- Beside **Refresh All**, choose **…** for transcript search, channel health, import and export, Bases or clearing New badges. Failed checks add a retry option.
+- **New** and **Continue watching** are in the library sidebar. Use the panel button beside the heading if the sidebar is hidden.
+
 ## Show YouTube thumbnails
 
-Open **Settings → OpenTube** and turn on **Load remote thumbnails**. Return to the dashboard and select a channel to see its videos. Press **V** if you’d like to switch from the list to the grid.
+In 2.4.0, switch on **YouTube thumbnails** on the welcome screen or at the bottom of the video grid or list. This saves the choice immediately. Images come from `i.ytimg.com`. The switch starts off and works independently of automatic refresh.
+
+You can also open **Settings → OpenTube** and turn on **Load remote thumbnails**. Return to the dashboard and select a channel to see its videos. Press **V** if you’d like to switch from the list to the grid.
 
 ![Dave’s Garage in OpenTube with thumbnails for the Lincoln Mark III, PDP-11 packet loss and GPU driving simulation videos](screenshots/garage.jpg)
 
-OpenTube starts with thumbnails off because loading them contacts YouTube’s image servers. If you see a channel name in place of an image, check the setting and your connection. The dark grid under **Organize your queue** shows the local placeholders.
+OpenTube starts with thumbnails off because loading them contacts YouTube’s image servers. If a card shows a channel name instead of an image, check the switch below the videos. If it’s already on, check your connection. A missing feed image falls back to the standard YouTube thumbnail. Fictional demo videos don’t have YouTube artwork. The dark grid under **Organize your queue** shows the local placeholders.
 
 *These screenshots show OpenTube 2.0.0 on macOS. The demo vault combines public videos with sample viewing statuses and fictional subscriptions. The feed failure is simulated.*
 
@@ -41,7 +60,7 @@ Press **V** to compare the same queue in a compact list. Choose **All Videos** t
 
 ## Change a subscription
 
-Select a channel, then **Edit channel**. Paste the new address and choose **Save & Refresh**. If it points to a different channel, OpenTube adds it separately so you keep your history. Use **Refresh Channel** to check just this subscription.
+Select a channel, then choose **… → Edit channel** beside **Refresh Channel**. Paste the new address and choose **Save & Refresh**. If it points to a different channel, OpenTube adds it separately so you keep your history. Use **Refresh Channel** to check just this subscription.
 
 ![A selected channel with Edit channel and Refresh Channel](screenshots/subscription.jpg)
 
@@ -86,7 +105,7 @@ Use your signed-in browser for Premium. On macOS, **DuckDuckGo for Mac** sends t
 
 ## Take notes
 
-Open **Video details** with the information button. Enter the timestamp under **Video notes**, separate from the duration field. Write your thought and choose **Create Note** or **Append / Open Note**. For example, `1:23` creates a link starting at 83 seconds.
+Choose **… → Video details** on a video card. Expand **Video details · Format and duration** for its description or to correct its format. Enter the timestamp under **Video notes**, separate from the duration field. Write your thought and choose **Create Note** or **Append / Open Note**. For example, `1:23` creates a link starting at 83 seconds.
 
 ![A timestamp and comment in the Video notes fields](screenshots/timestamp.jpg)
 
@@ -108,15 +127,32 @@ With Obsidian Bases available, choose **Open Obsidian Base** on the dashboard to
 
 ### Save a bookmark with OpenMarks
 
-To save the video URL as a bookmark, enable OpenMarks saving in **Settings → OpenTube** and press **B** on a video. **OpenMarks plugin only** requires the [Obsidian plugin](https://github.com/ExploitedBlackDuck/OpenMarks). **Auto** can save a standalone Markdown bookmark if the integration isn't available. OpenMarks doesn't automatically index that fallback folder.
+To save the video URL as a bookmark, enable OpenMarks saving in **Settings → OpenTube → Advanced settings** (directly under **OpenTube** in 2.0.1) and press **B** on a video. **OpenMarks plugin only** requires the [Obsidian plugin](https://github.com/ExploitedBlackDuck/OpenMarks). **Auto** can save a standalone Markdown bookmark if the integration isn't available. OpenMarks doesn't automatically index that fallback folder.
 
 Open OpenMarks in the same vault and search for the video title. The bookmark points to the public video. The timestamp and your comments stay in the separate video note.
+
+In 2.4.0, choose **… → Remove bookmark…** or open **Video details**. **Clear saved status** keeps the file. Pressing **B** can find it again. **Delete bookmark file** removes the entire verified bookmark, including edits. Obsidian follows your deletion settings, which can allow permanent deletion. Check the displayed path first. An ordinary note containing the link only offers the first option. Your separate video note and watch history stay in place.
+
+OpenTube tracks moved or deleted bookmark files and checks for missing files when the vault opens. Back up bookmark files separately from the library JSON. Restoring JSON alone won't restore a missing file.
 
 ![OpenMarks showing the saved packet loss video in the Dave’s Garage collection](screenshots/openmarks.jpg)
 
 ## Back up your library
 
-Choose **Import / Export → Download JSON**. Store it privately and back up your Markdown files separately. To move subscriptions alone, use OPML. You can also import a subscriptions CSV with the columns `Channel Id,Channel Url,Channel Title`. Preview before confirming. Refresh to fetch videos afterward.
+### Bring your YouTube subscriptions into OpenTube
+
+1. In [Google Takeout](https://takeout.google.com/), select only YouTube and YouTube Music. Under the included data, select only subscriptions and create the export.
+2. Unzip the download and find `subscriptions.csv`. OpenTube expects the columns `Channel Id`, `Channel Url` and `Channel Title`. Choose the CSV file itself. Keep the archive private.
+3. Open **Import / Export** in OpenTube. Choose the file below the text box, then **Preview import**. Review the new, duplicate and invalid counts. Confirm to add the channels.
+4. Choose **Refresh All** to fetch videos. The import runs locally. Refreshing contacts YouTube.
+
+If every row is invalid, check the preview for column, ID and URL counts. Try the original CSV before opening it in a spreadsheet. OpenTube accepts matching HTTP and HTTPS YouTube channel links in the file. It never opens those links during import. If you report a problem, share only the counts, link scheme and app versions. Keep your file and channel names private.
+
+This copies your subscriptions once. You can repeat it to add channels. Unsubscribing on YouTube doesn't remove a channel from OpenTube.
+
+### Back up and restore your library
+
+Choose **Import / Export → Download JSON**. Store it privately and back up your Markdown files separately. To move subscriptions alone, use OPML. If viewing status changes while you're reviewing a backup, OpenTube asks you to preview again before merging.
 
 ![Import and export with JSON and OPML downloads, file selection and preview](screenshots/import.jpg)
 

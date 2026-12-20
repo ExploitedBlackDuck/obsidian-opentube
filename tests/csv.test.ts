@@ -43,3 +43,31 @@ it("imports 500 subscriptions with one save", async () => {
   expect(await importSubscriptionsCsv(store,raw)).toBe(500);
   expect(save).toHaveBeenCalledTimes(1);
 });
+
+it("previews and restores 1,465 Takeout rows with HTTP channel links", async () => {
+  const adapter = new MemoryStorageAdapter();
+  const store = new OpenTubeStore(adapter);
+  const csv = header + Array.from({length:1465}, (_,i) => {
+    const key = "UC" + String(i).padStart(22,"0");
+    return `${key},http://www.youtube.com/channel/${key},"Lab, ${i}"`;
+  }).join("\r\n");
+  const preview = previewSubscriptionsCsv(store,csv);
+  expect([preview.channels.size,preview.duplicates,preview.invalid]).toEqual([1465,0,0]);
+  expect(store.listChannels()).toHaveLength(0);
+  expect(await importSubscriptionsCsv(store,csv)).toBe(1465);
+  const restored = new OpenTubeStore(adapter);
+  await restored.load();
+  const again = previewSubscriptionsCsv(restored,csv);
+  expect([again.channels.size,again.duplicates,again.invalid]).toEqual([0,1465,0]);
+});
+
+it("counts rejected rows without revealing private channel details", () => {
+  const links = ["http://www.youtube.com.evil.example/channel/" + id,
+    "http://user@www.youtube.com/channel/" + id, "http://www.youtube.com/channel/" + id.slice(0,-1) + "2",
+    "http://www.youtube.com:444/channel/" + id];
+  const raw = header + "bad,,Private\nshort,row\n" + links.map(link => id + "," + link + ",Private").join("\n");
+  const p = previewSubscriptionsCsv(makeStore(),raw);
+  expect(p.channels.size).toBe(0);
+  expect(p.invalid).toBe(6);
+  expect(p.reasons).toEqual({columns:1,ids:1,urls:4});
+});

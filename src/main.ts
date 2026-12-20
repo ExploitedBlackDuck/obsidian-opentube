@@ -1,3 +1,7 @@
+import { bookmarkPath, movedBookmark } from "./services/bookmarkFiles";
+import { DraftRecovery } from "./storage/draftRecovery";
+import { TranscriptModal } from "./ui/transcriptModal";
+import { VideoDrafts } from "./services/drafts";
 import { Recovery } from "./storage/recovery";
 import { setup, shortcuts, privacy } from "./ui/tools";
 import { Notice, Plugin, WorkspaceLeaf } from "obsidian";
@@ -14,6 +18,7 @@ import { OpenTubeSettingTab } from "./ui/settingsTab";
 import { AddChannelModal, ImportExportModal } from "./ui/modals";
 
 export default class OpenTubePlugin extends Plugin {
+  readonly drafts = new VideoDrafts();
   store!: OpenTubeStore;
   httpClient!: ObsidianHttpClient;
   rateLimiter!: HostRateLimiter;
@@ -35,6 +40,7 @@ export default class OpenTubePlugin extends Plugin {
     this.store = new OpenTubeStore(storageAdapter, new Recovery(this.app.vault.adapter,
       this.manifest.dir || this.app.vault.configDir + "/plugins/opentube"));
     await this.store.load();
+    this.drafts.connect(new DraftRecovery(this.app,message=>{ new Notice(message,12000); }));
     this.unsubscribeSave = this.store.subscribe(({ kinds }) => {
       if (!kinds.has("save-state")) return;
       new Notice(this.store.hasSaveError
@@ -81,6 +87,24 @@ export default class OpenTubePlugin extends Plugin {
       this.discoverOpenMarksPluginApi(),
     );
 
+    // Wait for indexing before clearing links to files removed while the vault was closed.
+    let disposed = false;
+    this.register(() => { disposed = true; });
+    this.app.workspace.onLayoutReady(() => {
+      if (disposed) return;
+      const vault = this.app.vault;
+      const check = () => void this.store.reconcileBookmarks(ref =>
+        bookmarkPath(ref) && !vault.getAbstractFileByPath(ref) ? null : ref);
+      this.registerEvent(vault.on("delete", file => {
+        void this.store.reconcileBookmarks(ref => movedBookmark(ref, file.path));
+      }));
+      this.registerEvent(vault.on("rename", (file, old) => {
+        void this.store.reconcileBookmarks(ref => movedBookmark(ref, old, file.path));
+      }));
+      this.register(this.store.subscribe(({kinds}) => { if (kinds.has("all")) check(); }));
+      check();
+    });
+
     this.registerView(
       OPENTUBE_VIEW_TYPE,
       (leaf: WorkspaceLeaf) => new OpenTubeDashboardView(leaf, this),
@@ -97,6 +121,9 @@ export default class OpenTubePlugin extends Plugin {
         void this.activateDashboardView();
       },
     });
+
+    this.addCommand({id:"search-transcripts",name:"Search transcripts",callback:()=>new TranscriptModal(this).open()});
+    this.addCommand({id:"import-transcript",name:"Import transcript",callback:()=>new TranscriptModal(this,undefined,true).open()});
 
     this.addCommand({
       id: "add-channel",
@@ -158,6 +185,7 @@ export default class OpenTubePlugin extends Plugin {
   }
 
   onunload(): void {
+    this.drafts.clear();
     this.clearAutoRefreshTimers();
     this.unsubscribeSave?.();
     void this.store?.flushSave();

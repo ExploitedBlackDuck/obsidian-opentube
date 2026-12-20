@@ -114,7 +114,7 @@ it("clears only matching new videos and preserves status after restart", async (
   expect(store.getVideo(watched.id)?.watchStatus).toBe("watched");
 });
 
-import {previewBackup} from "../src/storage/importExport";
+import {previewBackup, reviewBackup, StaleBackupPreview} from "../src/storage/importExport";
 it("rejects unrelated, truncated, future and damaged backups before writing",async()=>{
   const store = new OpenTubeStore(new MemoryStorageAdapter(buildDemoLibraryData()));
   await store.load();
@@ -168,4 +168,32 @@ it("rejects truncated OPML without saving a partial folder tree", async () => {
     await expect(importSubscriptionsOpml(store, '<opml><body><outline text="Partial">' + end)).rejects.toThrow();
     expect(store.listCollections()).toHaveLength(0);
   }
+});
+
+it("rejects a different conflict even when the total remains unchanged",async()=>{
+  const store=new OpenTubeStore(new MemoryStorageAdapter(buildDemoLibraryData()));
+  await store.load();
+  const raw=exportLibraryJson(store.getData());
+  await store.toggleWatchLater("dSysVid0001");
+  const review=reviewBackup(store,raw);
+  await store.toggleWatchLater("dSysVid0001");
+  await store.toggleWatchLater("dOptVid0001");
+  expect(previewBackup(store,raw)).toEqual(review.counts);
+  const before=structuredClone(store.getData());
+  await expect(importLibraryJson(store,raw,{overwriteExistingStatus:true,validatePreview:review.validate}))
+    .rejects.toThrow(StaleBackupPreview);
+  expect(store.getData()).toEqual(before);
+});
+
+it("rechecks viewing changes made while the recovery copy is being written",async()=>{
+  const store=new OpenTubeStore(new MemoryStorageAdapter(buildDemoLibraryData()));
+  await store.load();
+  const raw=exportLibraryJson(store.getData());
+  const review=reviewBackup(store,raw);
+  const id="dSysVid0001";
+  const before=store.getVideo(id)!.watchLater;
+  spyOn(store,"checkpoint").mockImplementationOnce(async()=>{await store.toggleWatchLater(id);});
+  await expect(importLibraryJson(store,raw,{overwriteExistingStatus:true,validatePreview:review.validate}))
+    .rejects.toThrow(StaleBackupPreview);
+  expect(store.getVideo(id)!.watchLater).toBe(!before);
 });

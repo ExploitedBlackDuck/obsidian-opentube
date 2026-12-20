@@ -1,6 +1,8 @@
 # OpenTube for Obsidian
 
-Follow YouTube channels, keep a watch list and turn a moment in a video into a Markdown note. Your queue stays in your vault. You don't need a Google account or API key.
+> **2.4.0 desktop release candidate.** [See what changed since 2.0.1](docs/RELEASE_NOTES_2.4.0.md). Test in a disposable vault with sync off. [Start with a video link](docs/PREVIEW.md#start-with-a-single-video), [search your imported captions](docs/TRANSCRIPTS.md) or [review the test plan](docs/COMMUNITY_TESTING.md). See [where controls moved in 2.4.0](docs/GUIDE.md#where-to-find-controls-in-240). The public installation steps below still refer to 2.0.1.
+
+OpenTube works inside your existing vault. Follow YouTube channels, keep a watch list and turn a moment in a video into a Markdown note. Your queue stays in your vault. You don't need a Google account or API key.
 
 ![OpenTube’s Unwatched Queue in Obsidian with YouTube thumbnails from Dave’s Garage, Paolo fromTOKYO and 3Blue1Brown](docs/screenshots/thumbnails.jpg)
 
@@ -16,7 +18,7 @@ The plugin declares **Obsidian 1.7.2 or later**. We’ve tested it on macOS with
 
 Already installed? [Update or remove OpenTube safely](docs/GUIDE.md#update-or-remove-opentube).
 
-In **Settings → Community plugins → Browse**, search for **OpenTube**. If it’s listed, select **Install** and then **Enable**.
+In **Settings → Community plugins → Browse**, search for **OpenTube**. If search comes up empty, try [Add to Obsidian on the official listing](https://community.obsidian.md/plugins/opentube) from your desktop. Select **Install** and then **Enable**.
 
 If the listing isn’t available yet, follow these manual installation steps in a new vault without private notes or sync. Only enable code you trust.
 

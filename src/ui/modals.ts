@@ -1,6 +1,11 @@
+import { pocketTubePanel } from "./pocketTube";
+import { formatMessage, statusLabel, t, uiLocale } from "./i18n";
+import { showDraftReview } from "./draftReview";
 import { clock, parseDuration, validFormat, Format } from "../services/videoFormat";
+import { isPlaylist } from "../security/urlValidator";
+import { researchTools } from "./research";
 import { HistoryModal } from "./historyModal";
-import { timestampNote } from "../services/noteService";
+import { VideoDrafts } from "../services/drafts";
 import { importSubscriptionsCsv, previewSubscriptionsCsv } from "../storage/subscriptionsCsv";
 import { App, Modal, Notice, Setting } from "obsidian";
 import { Channel, Collection, VideoItem, WatchStatus } from "../types/models";
@@ -11,7 +16,7 @@ import {
   exportLibraryJson,
   exportSubscriptionsOpml,
   importLibraryJson,
-  previewBackup,
+  reviewBackup, StaleBackupPreview,
   importSubscriptionsOpml,
   previewSubscriptionsOpml,
 } from "../storage/importExport";
@@ -38,20 +43,20 @@ export class AddChannelModal extends Modal {
     contentEl.empty();
     contentEl.addClass("opentube-modal");
 
-    contentEl.createEl("h2", { text: "Add YouTube Channel" });
+    contentEl.createEl("h2", { text: t("followSource") });
     contentEl.createEl("p", {
       cls: "opentube-modal-desc",
-      text: "Paste a YouTube channel URL, 24-character UC… channel ID, @handle, or public Atom feed URL. No Google account or API key is required.",
+      text: t("followHint"),
     });
 
-    const statusEl = contentEl.createDiv({ cls: "opentube-modal-status" });
+    const statusEl = contentEl.createDiv({ cls: "opentube-modal-status", attr: {role:"status"} });
 
     new Setting(contentEl)
-      .setName("Channel URL, ID, or @handle")
-      .setDesc("Examples: @3Blue1Brown, https://www.youtube.com/channel/UC…, UC…")
+      .setName(t("followUrl"))
+      .setDesc(t("followExamples"))
       .addText((text) => {
         text
-          .setPlaceholder("https://www.youtube.com/@handle or UC...")
+          .setPlaceholder(t("followPlaceholder"))
           .onChange((value) => {
             this.input = value;
           });
@@ -66,10 +71,10 @@ export class AddChannelModal extends Modal {
 
     const collections = this.store.listCollections();
     new Setting(contentEl)
-      .setName("Collection")
-      .setDesc("Optional nested collection for organizing this channel.")
+      .setName(t("subCollection"))
+      .setDesc(t("subOrganize"))
       .addDropdown((dropdown) => {
-        dropdown.addOption("", "None (Uncategorized)");
+        dropdown.addOption("", t("subNone"));
         for (const col of collections) {
           dropdown.addOption(col.id, this.store.getCollectionPath(col.id));
         }
@@ -79,8 +84,8 @@ export class AddChannelModal extends Modal {
       });
 
     new Setting(contentEl)
-      .setName("Exclude YouTube Shorts")
-      .setDesc("A /videos URL also selects this experimental long-form feed. Use a plain channel URL for all uploads.")
+      .setName(t("subExclude"))
+      .setDesc(t("subExcludeHint"))
       .addToggle((toggle) => {
         toggle.setValue(this.excludeShorts).onChange((val) => {
           this.excludeShorts = val;
@@ -89,11 +94,11 @@ export class AddChannelModal extends Modal {
 
     new Setting(contentEl)
       .addButton((btn) =>
-        btn.setButtonText("Cancel").onClick(() => this.close()),
+        btn.setButtonText(t("cancelAction")).onClick(() => this.close()),
       )
       .addButton((btn) =>
         btn
-          .setButtonText("Add & Refresh")
+          .setButtonText(t("subAdd"))
           .setCta()
           .onClick(() => void this.submit(statusEl)),
       );
@@ -102,14 +107,14 @@ export class AddChannelModal extends Modal {
   private async submit(statusEl: HTMLElement): Promise<void> {
     if (this.busy) return;
     if (!this.input.trim()) {
-      statusEl.setText("Please enter a channel URL, ID, or @handle.");
+      statusEl.setText(t("subEmpty"));
       statusEl.addClass("is-error");
       return;
     }
 
     this.busy = true;
     statusEl.removeClass("is-error");
-    statusEl.setText("Resolving YouTube channel and verifying public Atom feed…");
+    statusEl.setText(t("subBusy"));
 
     try {
       const resolved = await this.resolver.resolve(this.input, {
@@ -126,12 +131,18 @@ export class AddChannelModal extends Modal {
         collectionId: this.collectionId ?? undefined,
       });
 
-      const refreshResult = await this.refreshService.refreshChannel(channel.id);
+      let refreshResult;
+      try {
+        refreshResult = await this.refreshService.refreshChannel(channel.id);
+      } catch (error) {
+        if (created) await this.store.removeChannel(channel.id, false);
+        throw error;
+      }
 
       if (created && !refreshResult.ok) {
         await this.store.removeChannel(channel.id, false);
         statusEl.setText(
-          `Could not verify channel Atom feed: ${refreshResult.error ?? "Unknown error"}`,
+          formatMessage("subLoad",{error:refreshResult.error ?? t("subUnknown")}),
         );
         statusEl.addClass("is-error");
         return;
@@ -139,15 +150,15 @@ export class AddChannelModal extends Modal {
 
       const finalTitle = this.store.getChannel(channel.id)?.title ?? channel.title;
       if (this.store.hasSaveError) {
-        new Notice("Subscription changes are in memory only. Use Retry save on the dashboard.");
+        new Notice(t("subMemory"));
       } else if (!refreshResult.ok) {
-        new Notice("This channel is already subscribed. Refresh failed. Your saved videos are still available.");
+        new Notice(t("subExistingError"));
       } else if (created) {
         new Notice(
-          `Added "${finalTitle}" (${refreshResult.newVideosCount} videos discovered).`,
+          formatMessage("subAdded",{name:finalTitle,count:refreshResult.newVideosCount}),
         );
       } else {
-        new Notice(`Channel "${finalTitle}" is already subscribed — refreshed feed.`);
+        new Notice(formatMessage("subAlready",{name:finalTitle}));
       }
 
       this.onAdded?.(this.store.getChannel(channel.id) ?? channel);
@@ -182,14 +193,14 @@ export class CollectionModal extends Modal {
     contentEl.addClass("opentube-modal");
 
     contentEl.createEl("h2", {
-      text: this.editing ? "Edit Collection" : "New Collection",
+      text: this.editing ? t("editCollection") : t("newCollection"),
     });
 
-    const errorEl = contentEl.createDiv({ cls: "opentube-modal-status" });
+    const errorEl = contentEl.createDiv({ cls: "opentube-modal-status", attr: {role:"status"} });
 
-    new Setting(contentEl).setName("Collection Name").addText((text) => {
+    new Setting(contentEl).setName(t("subName")).addText((text) => {
       text
-        .setPlaceholder("e.g., Systems Engineering")
+        .setPlaceholder(t("subExample"))
         .setValue(this.name)
         .onChange((v) => {
           this.name = v;
@@ -202,10 +213,10 @@ export class CollectionModal extends Modal {
       : new Set<string>();
 
     new Setting(contentEl)
-      .setName("Parent Collection")
-      .setDesc("Nest inside another collection or leave at root level.")
+      .setName(t("subParent"))
+      .setDesc(t("subNest"))
       .addDropdown((dropdown) => {
-        dropdown.addOption("", "None (Top-level)");
+        dropdown.addOption("", t("subRoot"));
         for (const col of this.store.listCollections()) {
           if (excludedIds.has(col.id)) continue;
           dropdown.addOption(col.id, this.store.getCollectionPath(col.id));
@@ -220,26 +231,26 @@ export class CollectionModal extends Modal {
     if (this.editing) {
       footer.addButton((btn) =>
         btn
-          .setButtonText("Delete")
-          .setWarning()
+          .setButtonText(t("subDelete"))
+          .setClass("mod-warning")
           .onClick(async () => {
             try { await this.store.deleteCollection(this.editing!.id); } catch (e) { new Notice(String(e)); return; }
-            new Notice(`Deleted collection "${this.editing!.name}".`);
+            new Notice(formatMessage("subDeleted",{name:this.editing!.name}));
             this.close();
           }),
       );
     }
 
     footer
-      .addButton((btn) => btn.setButtonText("Cancel").onClick(() => this.close()))
+      .addButton((btn) => btn.setButtonText(t("cancelAction")).onClick(() => this.close()))
       .addButton((btn) =>
         btn
-          .setButtonText(this.editing ? "Save" : "Create")
+          .setButtonText(this.editing ? t("save") : t("subCreate"))
           .setCta()
           .onClick(async () => {
             try {
               if (!this.name.trim()) {
-                errorEl.setText("Collection name is required.");
+                errorEl.setText(t("subRequired"));
                 errorEl.addClass("is-error");
                 return;
               }
@@ -248,10 +259,10 @@ export class CollectionModal extends Modal {
                 if (this.editing.parentId !== this.parentId) {
                   await this.store.moveCollection(this.editing.id, this.parentId);
                 }
-                new Notice(`Updated collection "${this.name.trim()}".`);
+                new Notice(formatMessage("subUpdated",{name:this.name.trim()}));
               } else {
                 await this.store.createCollection(this.name, this.parentId);
-                new Notice(`Created collection "${this.name.trim()}".`);
+                new Notice(formatMessage("subCreated",{name:this.name.trim()}));
               }
               this.close();
             } catch (error) {
@@ -291,33 +302,34 @@ export class ChannelSettingsModal extends Modal {
     contentEl.empty();
     contentEl.addClass("opentube-modal");
 
-    contentEl.createEl("h2", { text: `Channel Settings: ${this.channel.title}` });
+    const playlist = isPlaylist(this.channel.id);
+    contentEl.createEl("h2", { text: formatMessage(playlist ? "subPlaylist" : "subSettings",{name:this.channel.title}) });
     const metaEl = contentEl.createDiv({ cls: "opentube-modal-meta" });
-    metaEl.createDiv({ text: `Channel ID: ${this.channel.id}` });
+    metaEl.createDiv({ text: formatMessage(playlist ? "subPlaylistId" : "subId",{id:this.channel.id}) });
     const original = this.channel.handle ? "https://www.youtube.com/" + this.channel.handle : this.channel.url;
     let source = original;
-    new Setting(contentEl).setName("Channel URL or @handle")
-      .setDesc("A different channel opens separately and keeps this subscription. A /videos link selects the long-form feed.")
-      .addText(t => {
-        t.inputEl.setAttribute("aria-label", "Channel URL or handle");
-        t.inputEl.addEventListener("focus", () => t.inputEl.select());
-        t.setValue(source).onChange(value => { source = value.trim(); });
+    new Setting(contentEl).setName(t(playlist ? "subPlaylistUrl" : "subUrl"))
+      .setDesc(t(playlist ? "subPlaylistHint" : "subChange"))
+      .addText(field => {
+        field.inputEl.setAttribute("aria-label", t(playlist ? "subPlaylistUrl" : "subLink"));
+        field.inputEl.addEventListener("focus", () => field.inputEl.select());
+        field.setValue(source).onChange(value => { source = value.trim(); });
       });
     if (this.channel.lastError) {
       metaEl.createDiv({
         cls: "opentube-error-banner",
-        text: `Last error (${this.channel.consecutiveFailures}x): ${this.channel.lastError}`,
+        text: formatMessage("subLast",{count:this.channel.consecutiveFailures,error:this.channel.lastError ?? ""}),
       });
     }
 
-    new Setting(contentEl).setName("Display Name").addText((text) => {
+    new Setting(contentEl).setName(t("subDisplay")).addText((text) => {
       text.setValue(this.title).onChange((v) => {
         this.title = v;
       });
     });
 
-    new Setting(contentEl).setName("Collection").addDropdown((dropdown) => {
-      dropdown.addOption("", "None (Uncategorized)");
+    new Setting(contentEl).setName(t("subCollection")).addDropdown((dropdown) => {
+      dropdown.addOption("", t("subNone"));
       for (const col of this.store.listCollections()) {
         dropdown.addOption(col.id, this.store.getCollectionPath(col.id));
       }
@@ -327,9 +339,9 @@ export class ChannelSettingsModal extends Modal {
       });
     });
 
-    new Setting(contentEl)
-      .setName("Exclude Shorts on refresh")
-      .setDesc("Use the long-form playlist for future refreshes. Existing videos stay in your library.")
+    if (!playlist) new Setting(contentEl)
+      .setName(t("subShorts"))
+      .setDesc(t("subShortsHelp"))
       .addToggle((toggle) => {
         toggle.setValue(this.excludeShorts).onChange((val) => {
           this.excludeShorts = val;
@@ -337,22 +349,22 @@ export class ChannelSettingsModal extends Modal {
       });
 
     new Setting(contentEl)
-      .setName("Favorite channel")
-      .setDesc("Pin this channel above collections in the library.")
+      .setName(t(playlist ? "subPlaylistFavorite" : "subFavorite"))
+      .setDesc(t("subPin"))
       .addToggle(toggle => toggle.setValue(this.favorite).onChange(value => { this.favorite = value; }));
 
     let intervalMinutes = this.channel.intervalMinutes;
-    new Setting(contentEl).setName("Refresh interval")
-      .setDesc(this.store.getSettings().autoRefreshEnabled ? "Applies while Obsidian is running." : "Automatic refresh is off. Turn it on in OpenTube settings to use this schedule.")
+    new Setting(contentEl).setName(t("subInterval"))
+      .setDesc(this.store.getSettings().autoRefreshEnabled ? t("subRunning") : t("subOff"))
       .addDropdown(d => {
-        d.addOption("", "Default (" + this.store.getSettings().refreshIntervalMinutes + " min)");
+        d.addOption("", formatMessage("subDefault",{minutes:this.store.getSettings().refreshIntervalMinutes}));
         for (const n of new Set([5,10,15,30,60,120,360,720,1440,...(intervalMinutes ? [intervalMinutes] : [])]))
           d.addOption(String(n), n < 60 ? n + " min" : n + " min (" + (n/60) + " h)");
         d.setValue(String(intervalMinutes ?? "")).onChange(v => {intervalMinutes = Number(v) || undefined;});
       });
     new Setting(contentEl)
-      .setName("Pause automatic refresh")
-      .setDesc("Skip this channel during scheduled full-library refreshes.")
+      .setName(t("subPause"))
+      .setDesc(t("subSkip"))
       .addToggle((toggle) => {
         toggle.setValue(this.paused).onChange((val) => {
           this.paused = val;
@@ -362,26 +374,26 @@ export class ChannelSettingsModal extends Modal {
     new Setting(contentEl)
       .addButton((btn) =>
         btn
-          .setButtonText("Remove Channel")
-          .setWarning()
+          .setButtonText(t(playlist ? "subPlaylistRemove" : "subRemove"))
+          .setClass("mod-warning")
           .onClick(async () => {
             try { await this.store.removeChannel(this.channel.id, false); } catch (e) { new Notice(String(e)); return; }
             new Notice(
-              `Removed "${this.channel.title}". Saved video history was preserved locally.`,
+              formatMessage("subRemoved",{name:this.channel.title}),
             );
             this.close();
           }),
       )
-      .addButton(b => b.setButtonText("Save only").onClick(async () => {
-        if (source !== original) { new Notice("Choose Save & Refresh to verify a changed URL."); return; }
+      .addButton(b => b.setButtonText(t("subOnly")).onClick(async () => {
+        if (source !== original) { new Notice(t("subVerify")); return; }
         await this.store.updateChannel(this.channel.id, {title:this.title, collectionId:this.collectionId,
           intervalMinutes, excludeShorts:this.excludeShorts, paused:this.paused, favorite:this.favorite});
         this.close();
       }))
-      .addButton(b => b.setButtonText("More history").onClick(() => {
+      .addButton(b => b.setDisabled(playlist).setButtonText(t("subHistory")).onClick(() => {
         new HistoryModal(this.app, this.store, this.channel, this.refreshService).open();
       }))
-      .addButton(b => b.setButtonText("Save & Refresh").setCta().onClick(async () => {
+      .addButton(b => b.setButtonText(t("subRefresh")).setCta().onClick(async () => {
         b.setDisabled(true);
         try {
           const changed = source !== original;
@@ -390,11 +402,13 @@ export class ChannelSettingsModal extends Modal {
           }) : undefined;
           const id = target?.channelId ?? this.channel.id;
           if (this.refreshService.getRuntimeState().activeChannelIds.has(id)) {
-            new Notice("Wait for the current refresh to finish, then save again.");
+            new Notice(t("subWait"));
             return;
           }
-          const excludeShorts = target?.excludeShorts ?? this.excludeShorts;
           const previous = this.store.getChannel(id);
+          // Opening another existing subscription must not change its feed.
+          const excludeShorts = previous && id !== this.channel.id
+            ? previous.excludeShorts : target?.excludeShorts ?? this.excludeShorts;
           const oldMode = previous?.excludeShorts;
           if (!previous) {
             await this.store.addChannel({id, title: target!.title, handle:target!.handle,
@@ -402,23 +416,40 @@ export class ChannelSettingsModal extends Modal {
           } else if (excludeShorts !== oldMode) {
             await this.store.updateChannel(id, {excludeShorts});
           }
-          const result = await this.refreshService.refreshChannel(id);
-          if (!result.ok) {
+          let result;
+          try {
+            result = await this.refreshService.refreshChannel(id);
+            if (!result.ok) throw Error(result.error || t("subFailed"));
+          } catch (error) {
             if (!previous) await this.store.removeChannel(id, false);
             else if (oldMode !== excludeShorts) await this.store.updateChannel(id, {excludeShorts:oldMode});
-            throw Error(result.error || "Refresh failed");
+            throw error;
           }
           if (id === this.channel.id) {
             await this.store.updateChannel(id, {title:this.title, collectionId:this.collectionId,
               intervalMinutes, paused:this.paused, favorite:this.favorite, handle:target?.handle});
           }
           this.select(id);
-          new Notice(result.channelTitle + " refreshed. " + result.newVideosCount + " new videos.");
+          new Notice(formatMessage("refreshDone",{channel:result.channelTitle,count:result.newVideosCount}));
           this.close();
-        } catch (e) { new Notice(e instanceof Error ? e.message : "Refresh failed"); }
+        } catch (e) { new Notice(e instanceof Error ? e.message : t("subFailed")); }
         finally { b.setDisabled(false); }
       }));
   }
+}
+
+const germanCounts = {
+  "new channel": ["neuer Kanal", "neue Kanäle"],
+  "new video": ["neues Video", "neue Videos"],
+  "status conflict": ["Statuskonflikt", "Statuskonflikte"],
+  "new collection": ["neue Sammlung", "neue Sammlungen"],
+  "existing video": ["vorhandenes Video", "vorhandene Videos"],
+  channel: ["Kanal", "Kanäle"], video: ["Video", "Videos"],
+  collection: ["Sammlung", "Sammlungen"], duplicate: ["Duplikat", "Duplikate"],
+};
+function importCount(n: number, label: keyof typeof germanCounts) {
+  const word = uiLocale() === "de" ? germanCounts[label][n === 1 ? 0 : 1] : label + (n === 1 ? "" : "s");
+  return n + " " + word;
 }
 
 export class ImportExportModal extends Modal {
@@ -434,46 +465,48 @@ export class ImportExportModal extends Modal {
     contentEl.empty();
     contentEl.addClass("opentube-modal");
 
-    contentEl.createEl("h2", { text: "Import & Export Library" });
+    contentEl.createEl("h2", { text: t("libraryTransfer") });
     contentEl.createEl("p", {
       cls: "opentube-modal-desc",
-      text: "Back up your entire OpenTube library (including viewing status and nested collections) as JSON, exchange subscriptions via OPML, or preview a YouTube subscriptions.csv file. CSV import saves channels locally. Manual or scheduled refreshes contact YouTube.",
+      text: t("libraryTransferHelp"),
     });
 
+    pocketTubePanel(contentEl,this.store);
+
     new Setting(contentEl)
-      .setName("Export Full Library (JSON)")
-      .setDesc("Includes channels, nested collections, discovered videos, and local viewing statuses.")
+      .setName(t("exportLibraryTitle"))
+      .setDesc(t("exportLibraryDesc"))
       .addButton((btn) =>
-        btn.setButtonText("Download JSON").setCta().onClick(() => {
+        btn.setButtonText(t("jsonDownload")).setCta().onClick(() => {
           const json = exportLibraryJson(this.store.getData());
           this.triggerDownload(
             json,
             `opentube-backup-${new Date().toISOString().slice(0, 10)}.json`,
             "application/json",
           );
-          new Notice("Exported OpenTube JSON backup.");
+          new Notice(t("jsonDownloaded"));
         }),
       );
 
     new Setting(contentEl)
-      .setName("Export Subscriptions (OPML)")
-      .setDesc("Exports channels and nested collections as standard OPML 2.0 XML.")
+      .setName(t("exportOpmlTitle"))
+      .setDesc(t("exportOpmlDesc"))
       .addButton((btn) =>
-        btn.setButtonText("Download OPML").onClick(() => {
+        btn.setButtonText(t("opmlDownload")).onClick(() => {
           const opml = exportSubscriptionsOpml(this.store.getData());
           this.triggerDownload(
             opml,
             `opentube-subscriptions-${new Date().toISOString().slice(0, 10)}.opml`,
             "text/xml",
           );
-          new Notice("Exported OPML subscriptions.");
+          new Notice(t("opmlDownloaded"));
         }),
       );
 
     let overwriteStatus = false;
     new Setting(contentEl)
-      .setName("Overwrite existing viewing status on JSON import")
-      .setDesc("Off by default: preserves your current Watched/Watching/Watch Later state for already-known videos.")
+      .setName(t("overwriteViewing"))
+      .setDesc(t("overwriteHelp"))
       .addToggle((toggle) => {
         toggle.setValue(false).onChange((v) => {
           overwriteStatus = v;
@@ -485,24 +518,26 @@ export class ImportExportModal extends Modal {
       cls: "opentube-import-textarea",
       attr: {
         rows: "8",
-        "aria-label": "Subscription or backup data",
-        placeholder: "Paste subscriptions CSV, OpenTube JSON or OPML here, or choose a file below…",
+        "aria-label": t("importLabel"),
+        placeholder: t("importPlaceholder"),
       },
     });
 
     const fileInput = contentEl.createEl("input", {
       type: "file",
-      attr: { accept: ".json,.opml,.xml,.csv", "aria-label":"Select a subscription or backup file" },
+      attr: { accept: ".json,.opml,.xml,.csv", "aria-label":t("importFile") },
       cls: "opentube-file-input",
     });
 
     let reviewed: string | undefined;
+    let validatePreview: (() => void) | undefined;
     let reading = false;
     const reset = () => {
       reviewed = undefined;
+      validatePreview = undefined;
       statusEl.setText("");
       statusEl.removeClass("is-error");
-      submit.setButtonText("Preview import");
+      submit.setButtonText(t("reviewImport"));
     };
     let submit: import("obsidian").ButtonComponent;
     importTextArea.addEventListener("input", reset);
@@ -511,7 +546,7 @@ export class ImportExportModal extends Modal {
       if (!file) return;
       reset();
       if (/\.(?:csv|xml|opml)$/i.test(file.name) && file.size > 32_000_000) {
-        statusEl.setText("This subscription file is too large to preview.");
+        statusEl.setText(t("largeSubscription"));
         importTextArea.value = "";
         return;
       }
@@ -523,7 +558,7 @@ export class ImportExportModal extends Modal {
         reading = false;
         fileInput.disabled = importTextArea.disabled = false;
       };
-      reader.onerror = () => statusEl.setText("Couldn’t read this file.");
+      reader.onerror = () => statusEl.setText(t("importReadFailed"));
       reader.onload = () => {
         importTextArea.value = typeof reader.result === "string" ? reader.result : "";
       };
@@ -533,38 +568,38 @@ export class ImportExportModal extends Modal {
     const statusEl = contentEl.createDiv({ cls: "opentube-modal-status", attr: {role:"status"} });
     if (this.store.recovery) {
       const area = contentEl.createEl("details");
-      area.createEl("summary", {text:"Local recovery copies"});
-      area.createEl("p",{text:"The three most recent backups are in the plugin folder. They include viewing history and may sync with your vault. Loading a copy only fills the preview field. Merge adds missing records and can restore statuses. It won’t undo additions or change notes."});
+      area.createEl("summary", {text:t("localCopies")});
+      area.createEl("p",{text:t("localCopiesHelp")});
       void this.store.recovery.list().then(slots => {
-        if (!slots.length) area.createEl("p",{text:"No recovery copies yet."});
+        if (!slots.length) area.createEl("p",{text:t("noCopies")});
         for (const slot of slots) {
-          area.createEl("button",{text:"Load " + new Date(slot.time).toLocaleString()}).onclick = async () => {
+          area.createEl("button",{text:t("copyLoad") + new Date(slot.time).toLocaleString(uiLocale())}).onclick = async () => {
             if (reading) return;
             reading = true;
             fileInput.disabled = importTextArea.disabled = true;
             reset();
             try {
               importTextArea.value = await slot.read();
-              statusEl.setText("Recovery copy loaded. Choose Preview import.");
-            } catch { statusEl.setText("Couldn’t read this copy. Try another."); }
+              statusEl.setText(t("copyLoaded"));
+            } catch { statusEl.setText(t("copyReadFailed")); }
             finally { reading = fileInput.disabled = importTextArea.disabled = false; }
           };
         }
-      }).catch(() => area.createEl("p",{text:"Couldn’t list recovery copies."}));
+      }).catch(() => area.createEl("p",{text:t("copyListFailed")}));
     }
 
     new Setting(contentEl)
-      .addButton((btn) => btn.setButtonText("Close").onClick(() => this.close()))
+      .addButton((btn) => btn.setButtonText(t("transferClose")).onClick(() => this.close()))
       .addButton((btn) => {
         submit = btn;
         btn
-          .setButtonText("Preview import")
+          .setButtonText(t("reviewImport"))
           .setCta()
           .onClick(async () => {
             if (reading) return;
             const raw = importTextArea.value.trim();
             if (!raw) {
-              statusEl.setText("Paste CSV, JSON or OPML content, or select a file first.");
+              statusEl.setText(t("transferEmpty"));
               statusEl.addClass("is-error");
               return;
             }
@@ -574,55 +609,60 @@ export class ImportExportModal extends Modal {
             try {
               if (raw.startsWith("{")) {
                 if (reviewed !== raw) {
-                  const preview = previewBackup(this.store,raw);
-                  statusEl.setText(`${preview.channels} new channels · ${preview.videos} new videos · ${preview.conflicts} status conflicts. ` +
-                    (overwriteStatus ? "Backup statuses will replace local ones." : "Local statuses will be kept.") +
-                    " Vault settings and Markdown files stay unchanged.");
+                  const review = reviewBackup(this.store,raw);
+                  const preview = review.counts;
+                  validatePreview = review.validate;
+                  statusEl.setText(`${importCount(preview.channels, "new channel")} · ${importCount(preview.videos, "new video")} · ${importCount(preview.conflicts, "status conflict")}. ` +
+                    (overwriteStatus ? t("useBackup") : t("keepLocal")) +
+                    t("untouchedFiles"));
                   reviewed = raw;
-                  btn.setButtonText("Merge backup");
+                  btn.setButtonText(t("mergeLibrary"));
                   return;
                 }
                 const res = await importLibraryJson(this.store, raw, {
                   overwriteExistingStatus: overwriteStatus,
+                  validatePreview,
                 });
-                message = `Imported ${res.channelsAdded} channels, ${res.videosAdded} videos (${res.videosSkippedDuplicate} existing videos).`;
+                message = formatMessage("backupResult",{channels:importCount(res.channelsAdded,"channel"),videos:importCount(res.videosAdded,"video"),existing:importCount(res.videosSkippedDuplicate,"existing video")});
               } else if (raw.startsWith("<")) {
                 if (reviewed !== raw) {
                   const { result, channels } = previewSubscriptionsOpml(this.store, raw);
                   const examples = Array.from(channels.values()).slice(0, 3).map(c => c.title);
                   const changed = result.channelsAdded || result.collectionsAdded;
-                  const count = (n: number, label: string) => `${n} ${label}${n === 1 ? "" : "s"}`;
-                  statusEl.setText([count(result.channelsAdded, "new channel"), count(result.collectionsAdded, "new collection"),
-                    count(result.channelsSkippedDuplicate, "duplicate"), `${result.invalidOutlinesSkipped} skipped`].join(" · ") + ". " +
-                    (examples.length ? "Preview: " + examples.join(", ") : changed ? "Only collections will be added." : "Nothing to import."));
+                  statusEl.setText([importCount(result.channelsAdded, "new channel"), importCount(result.collectionsAdded, "new collection"),
+                    importCount(result.channelsSkippedDuplicate, "duplicate"), formatMessage("opmlSkipped",{count:result.invalidOutlinesSkipped})].join(" · ") + ". " +
+                    (examples.length ? t("previewPrefix") + examples.join(", ") : changed ? t("onlyGroups") : t("nothingToImport")));
                   if (changed) {
                     reviewed = raw;
-                    btn.setButtonText("Import subscriptions");
+                    btn.setButtonText(t("confirmOpml"));
                   }
                   return;
                 }
                 const res = await importSubscriptionsOpml(this.store, raw);
-                message = `Imported ${res.channelsAdded} channels and ${res.collectionsAdded} collections (${res.channelsSkippedDuplicate} duplicates, ${res.invalidOutlinesSkipped} skipped).`;
+                message = formatMessage("opmlResult",{channels:importCount(res.channelsAdded,"channel"),groups:importCount(res.collectionsAdded,"collection"),duplicates:importCount(res.channelsSkippedDuplicate,"duplicate"),skipped:res.invalidOutlinesSkipped});
               } else if (reviewed !== raw) {
-                const { channels, duplicates, invalid } = previewSubscriptionsCsv(this.store, raw);
+                const { channels, duplicates, invalid, reasons } = previewSubscriptionsCsv(this.store, raw);
                 const examples = Array.from(channels.values()).slice(0, 3).map(c => c.title);
-                statusEl.setText(`${channels.size} new · ${duplicates} duplicates · ${invalid} invalid.` +
-                  (examples.length ? " Preview: " + examples.join(", ") : " Nothing to import."));
+                statusEl.setText(formatMessage("csvPreview",{count:channels.size,duplicates:importCount(duplicates,"duplicate"),invalid}) +
+                  (invalid ? " " + formatMessage("csvReasons", reasons) : "") +
+                  (examples.length ? " " + t("previewPrefix") + examples.join(", ") : " " + t("nothingToImport")));
                 if (channels.size) {
                   reviewed = raw;
-                  btn.setButtonText(`Import ${channels.size} channels`);
+                  btn.setButtonText(formatMessage("csvConfirm",{count:importCount(channels.size,"channel")}));
                 }
                 return;
               } else {
                 const count = await importSubscriptionsCsv(this.store, raw);
-                message = `Added ${count} channels. Refresh to fetch recent uploads.`;
+                message = formatMessage("csvResult",{count:importCount(count,"channel")});
               }
               new Notice(this.store.hasSaveError
-                ? "Import is in memory only. Use Retry save before closing Obsidian."
+                ? t("transferRetry")
                 : message);
               this.close();
             } catch (error) {
-              statusEl.setText(error instanceof Error ? error.message : String(error));
+              reset();
+              statusEl.setText(error instanceof StaleBackupPreview ? t("recheckBackup") :
+                error instanceof Error ? error.message : String(error));
               statusEl.addClass("is-error");
             } finally {
               btn.setDisabled(false);
@@ -644,15 +684,21 @@ export class ImportExportModal extends Modal {
 }
 
 export interface VideoDetailCallbacks {
+  drafts: VideoDrafts;
   onMetadata(format?: Format, seconds?: number): Promise<void>;
+  onTranscript?(video: VideoItem): void;
   onChoosePlayer(video: VideoItem): void;
   onStatusChange(video: VideoItem, status: WatchStatus): Promise<void>;
   onToggleWatchLater(video: VideoItem): Promise<void>;
   onCreateOrOpenNote(video: VideoItem, personalNotes?: string): Promise<void>;
   onSaveToOpenMarks(video: VideoItem): Promise<void>;
+  onRemoveBookmark(video: VideoItem): void;
 }
 
 export class VideoDetailModal extends Modal {
+  private detach?: () => void;
+
+  onClose() { this.detach?.(); this.contentEl.empty(); }
 
 
   constructor(
@@ -670,54 +716,86 @@ export class VideoDetailModal extends Modal {
 
     contentEl.createEl("h2", { text: this.video.title });
 
-    const meta = contentEl.createDiv({ cls: "opentube-modal-meta" });
-    meta.createDiv({ text: `Channel: ${this.video.channelTitle}` });
-    meta.createDiv({ text: `Published: ${new Date(this.video.publishedAt).toLocaleString()}` });
+    contentEl.createEl("h3", { text: t("notes") });
+    const timestamp = contentEl.createEl("input", {
+      type:"text", attr: {placeholder:t("timeExample"), "aria-label":t("optionalTime")},
+    });
+    const notesArea = contentEl.createEl("textarea", {
+      cls: "ot-video-notes",
+      attr: { rows: "10", "aria-label":t("noteText"), placeholder:t("noteHint") },
+    });
+
+    const draft = this.callbacks.drafts.bind(this.video.id,timestamp,notesArea);
+    this.detach = draft.detach;
+    new Setting(contentEl)
+      .addButton((btn) =>
+        btn
+          .setButtonText(this.video.notePath ? t("append") : t("create"))
+          .setCta()
+          .onClick(async () => {
+            btn.setDisabled(true);
+            try {
+              draft.update();
+              await this.callbacks.drafts.save(this.video.id, entry=>this.callbacks.onCreateOrOpenNote(this.video,entry));
+              if (!notesArea.value && !timestamp.value && notesArea.isConnected) this.close();
+            } catch (error) {
+              new Notice(error instanceof Error ? error.message : String(error));
+            } finally { btn.setDisabled(false); }
+          }),
+      );
+    const details = contentEl.createEl("details",{cls:"ot-metadata"});
+    details.createEl("summary",{text:t("details") + " · " + t("detailFormat")});
+    const meta = details.createDiv({ cls: "opentube-modal-meta" });
+    meta.createDiv({ text: formatMessage("detailChannel",{name:this.video.channelTitle}) });
+    meta.createDiv({ text: formatMessage("detailPublished",{date:new Date(this.video.publishedAt).toLocaleString(uiLocale())}) });
     meta.createDiv({ text: `URL: ${this.video.url}` });
     meta.createDiv({
-      text: `Status: ${this.video.watchStatus}${this.video.watchLater ? " • Watch Later" : ""}${this.video.inLatestFeed ? "" : " • Archived locally (dropped off recent feed)"}`,
+      text: [
+        formatMessage("detailStatus",{status:statusLabel(this.video.watchStatus)}),
+        this.video.watchLater && t("watchLater"),
+        !this.video.inLatestFeed && t("detailArchived"),
+      ].filter(Boolean).join(" • "),
     });
 
     let format = this.video.format;
     let duration = this.video.durationSeconds ? clock(this.video.durationSeconds) : "";
-    new Setting(contentEl).setName("Format and duration")
-      .setDesc("Correct a category or supply a missing time. Use m:ss or h:mm:ss.")
-      .addDropdown(d => d.addOption("","Automatic").addOption("video","Video").addOption("short","Short")
-        .addOption("live","Live").setValue(format ?? "").onChange(v => {format = validFormat(v);}))
-      .addText(t => {t.inputEl.setAttribute("aria-label","Video duration"); t.setPlaceholder("12:34").setValue(duration)
+    new Setting(details).setName(t("detailFormat"))
+      .setDesc(t("detailHint"))
+      .addDropdown(d => d.addOption("",t("detailAuto")).addOption("video",t("detailVideo")).addOption("short",t("short"))
+        .addOption("live",t("live")).setValue(format ?? "").onChange(v => {format = validFormat(v);}))
+      .addText(field => {field.inputEl.setAttribute("aria-label",t("detailDuration")); field.setPlaceholder("12:34").setValue(duration)
         .onChange(v => {duration = v.trim();});})
-      .addButton(b => b.setButtonText("Apply").onClick(async () => {
+      .addButton(b => b.setButtonText(t("apply")).onClick(async () => {
         const seconds = parseDuration(duration);
-        if (duration && !seconds) { new Notice("Enter a positive duration like 12:34."); return; }
+        if (duration && !seconds) { new Notice(t("detailInvalid")); return; }
         await this.callbacks.onMetadata(format,seconds);
-        new Notice("Video details saved.");
+        new Notice(t("detailSaved"));
       }));
 
     if (this.video.description) {
-      contentEl.createEl("h3", { text: "Description" });
-      contentEl.createEl("pre", {
+      details.createEl("h3", { text: t("detailDesc") });
+      details.createEl("pre", {
         cls: "opentube-detail-desc",
         text: this.video.description,
       });
     }
 
-    contentEl.createEl("h3", { text: "Video notes" });
-    const timestamp = contentEl.createEl("input", {
-      type:"text", attr: {placeholder:"12:34 or 1:02:03", "aria-label":"Optional video timestamp"},
-    });
-    const notesArea = contentEl.createEl("textarea", {
-      cls: "opentube-import-textarea",
-      attr: { rows: "3", "aria-label":"Note text", placeholder:"Optional notes to append. Enter a timestamp above to link to that moment." },
-    });
-
+    if (this.callbacks.onTranscript) {
+      new Setting(contentEl).setName(t("transcript"))
+        .setDesc(t("importHint"))
+        .addButton(b => b.setButtonText(t("transcript")).onClick(() => this.callbacks.onTranscript?.(this.video)));
+    }
+    showDraftReview(contentEl,this.callbacks.drafts,this.video.id);
+    contentEl.createEl("small",{text:this.callbacks.drafts.enabled ? t("recoveryActive") : t("memory")});
+    researchTools(contentEl,notesArea,draft.update);
     new Setting(contentEl)
-      .setName("Viewing Status")
-      .setDesc("Local to Obsidian — does not sync with YouTube watch history.")
+      .setName(t("detailViewing"))
+      .setDesc(t("detailLocal"))
       .addDropdown((dd) => {
-        dd.addOption("new", "New");
-        dd.addOption("unwatched", "Unwatched");
-        dd.addOption("watching", "Watching");
-        dd.addOption("watched", "Watched");
+        dd.addOption("new", statusLabel("new"));
+        dd.addOption("unwatched", statusLabel("unwatched"));
+        dd.addOption("watching", statusLabel("watching"));
+        dd.addOption("watched", statusLabel("watched"));
         dd.setValue(this.video.watchStatus);
         dd.onChange(async (val) => {
           await this.callbacks.onStatusChange(this.video, val as WatchStatus);
@@ -727,13 +805,12 @@ export class VideoDetailModal extends Modal {
     new Setting(contentEl)
       .addButton((btn) =>
         btn
-          .setButtonText("Play with…")
-          .setCta()
+          .setButtonText(t("playWith"))
           .onClick(() => this.callbacks.onChoosePlayer(this.video)),
       )
       .addButton((btn) =>
         btn
-          .setButtonText(this.video.watchLater ? "Remove Watch Later" : "Watch Later")
+          .setButtonText(this.video.watchLater ? t("removeLater") : t("watchLater"))
           .onClick(async () => {
             await this.callbacks.onToggleWatchLater(this.video);
             this.close();
@@ -741,25 +818,17 @@ export class VideoDetailModal extends Modal {
       )
       .addButton((btn) =>
         btn
-          .setButtonText(this.video.notePath ? "Append / Open Note" : "Create Note")
-          .onClick(async () => {
-            btn.setDisabled(true);
-            try {
-              const entry = timestampNote(this.video.id, timestamp.value, notesArea.value);
-              await this.callbacks.onCreateOrOpenNote(this.video, entry);
-              this.close();
-            } catch (error) {
-              new Notice(error instanceof Error ? error.message : String(error));
-            } finally { btn.setDisabled(false); }
-          }),
-      )
-      .addButton((btn) =>
-        btn
-          .setButtonText(this.video.savedToOpenMarks ? "Find or restore bookmark" : "Save to OpenMarks")
+          .setButtonText(this.video.savedToOpenMarks ? t("detailRestore") : t("detailMarks"))
           .onClick(async () => {
             await this.callbacks.onSaveToOpenMarks(this.video);
             this.close();
           }),
       );
+    if (this.video.savedToOpenMarks) {
+      new Setting(contentEl).addButton(btn => btn.setButtonText(t("removeBookmark")).onClick(() => {
+        this.close();
+        this.callbacks.onRemoveBookmark(this.video);
+      }));
+    }
   }
 }

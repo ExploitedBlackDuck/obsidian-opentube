@@ -1,9 +1,16 @@
-import { openDuckBrowser } from "../services/playback";
+import { RemoveBookmarkModal } from "./removeBookmark";
+import { actionMessage, statusLabel, formatMessage, uiLocale, t } from "./i18n";
+import { videoId } from "../services/transcripts";
+import { sanitizeText } from "../security/sanitizer";
+import { openNote } from "./openNote";
+import { TranscriptModal, playerTranscript } from "./transcriptModal";
+import { captureControls } from "./capture";
+import { mobileBuild, openDuckBrowser } from "../services/playback";
 import { clock, formatOf } from "../services/videoFormat";
 import { buildWatchUrl, buildFallbackThumbnailUrl, validateThumbnailUrl } from "../security/urlValidator";
-import { setup, shortcuts, privacy } from "./tools";
+import { firstNoteGuide, setup, shortcuts, privacy } from "./tools";
 import { HealthModal } from "./health";
-import { Modal, ItemView, Notice, Platform, TFile, WorkspaceLeaf, setIcon } from "obsidian";
+import { Menu, Modal, ItemView, Notice, Platform, TFile, WorkspaceLeaf, setIcon } from "obsidian";
 import type OpenTubePlugin from "../main";
 import {
   Channel,
@@ -30,19 +37,25 @@ import { RefreshRuntimeState } from "../services/refreshService";
 
 export const OPENTUBE_VIEW_TYPE = "opentube-dashboard-view";
 
-const STATUS_LABELS: Record<WatchStatus, string> = {
-  new: "New",
-  unwatched: "Unwatched",
-  watching: "Watching",
-  watched: "Watched",
-};
+function moreButton(parent: HTMLElement, label: string, populate: (menu: Menu) => void): void {
+  const button = parent.createEl("button", {cls:"opentube-icon-btn ot-more",
+    attr:{"aria-label":label, title:label, "aria-haspopup":"menu"}});
+  setIcon(button,"more-horizontal");
+  button.onclick = event => {
+    event.stopPropagation();
+    const menu = new Menu();
+    populate(menu);
+    const {left,bottom} = button.getBoundingClientRect();
+    menu.showAtPosition({x:left,y:bottom},button.ownerDocument);
+  };
+}
 
 function historySummary(results: {historyAdded?:number; historyUnavailable?:boolean}[]): string {
   const added = results.reduce((sum,r) => sum + (r.historyAdded ?? 0), 0);
   const unavailable = results.filter(r => r.historyUnavailable).length;
   const checked = results.filter(r => r.historyAdded !== undefined).length;
-  return (checked ? " History checked for " + checked + " channel(s), " + added + " added." : "") +
-    (unavailable ? " Alternate feeds unavailable: " + unavailable + "." : "");
+  return (checked ? formatMessage("historyDone",{checked,added}) : "") +
+    (unavailable ? formatMessage("feedsUnavailable",{count:unavailable}) : "");
 }
 
 function formatShortDate(iso: string): string {
@@ -51,11 +64,12 @@ function formatShortDate(iso: string): string {
   const now = Date.now();
   const diffMs = now - ts;
   const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-  if (diffHours >= 0 && diffHours < 1) return "Just now";
-  if (diffHours >= 1 && diffHours < 24) return `${diffHours}h ago`;
+  if (diffHours >= 0 && diffHours < 1) return t("now");
+  if (diffHours >= 1 && diffHours < 24) return formatMessage("hoursAgo",{hours:diffHours});
   const diffDays = Math.floor(diffHours / 24);
-  if (diffDays >= 1 && diffDays < 7) return `${diffDays}d ago`;
-  return new Date(ts).toLocaleDateString(undefined, {
+  if (diffDays === 1) return t("dayAgo");
+  if (diffDays > 1 && diffDays < 7) return formatMessage("daysAgo",{days:diffDays});
+  return new Date(ts).toLocaleDateString(uiLocale(), {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -124,7 +138,6 @@ export class OpenTubeDashboardView extends ItemView {
     this.saveWarning = mainPane.createDiv({ cls: "opentube-save-warning", attr: { role: "alert" } });
     this.renderSaveWarning();
     this.mainHeaderEl = mainPane.createDiv({ cls: "opentube-header" });
-    this.shortcuts = mainPane.createDiv({ cls: "opentube-shortcuts" });
     this.filterBarEl = mainPane.createDiv({ cls: "opentube-filters" });
     this.bulkBar = mainPane.createDiv({ cls:"ot-bulk" });
     this.contentElArea = mainPane.createDiv({ cls: "opentube-content" });
@@ -165,13 +178,13 @@ export class OpenTubeDashboardView extends ItemView {
     this.saveWarning.empty();
     this.saveWarning.hidden = !this.plugin.store.hasSaveError;
     if (this.saveWarning.hidden) return;
-    this.saveWarning.createSpan({ text: "Changes are unsaved. Retry before closing Obsidian or export a JSON backup." });
-    const retry = this.saveWarning.createEl("button", { text: "Retry save" });
+    this.saveWarning.createSpan({ text: t("unsaved") });
+    const retry = this.saveWarning.createEl("button", { text: t("retrySave") });
     retry.addEventListener("click", () => {
       retry.disabled = true;
       void this.plugin.store.retrySave().catch(() => false).then(saved => {
         if (saved) return;
-        new Notice("Still unable to save. Check vault permissions and free space.");
+        new Notice(t("stillUnsaved"));
         retry.disabled = false;
       });
     });
@@ -250,19 +263,6 @@ export class OpenTubeDashboardView extends ItemView {
     const data = this.plugin.store.getData();
     const counts = computeLibraryCounts(data);
     this.sidebarEl.empty();
-    this.shortcuts.empty();
-    for (const [status, label, count] of [
-      ["all", "All videos", counts.all], ["new", "New", counts.newTotal],
-      ["watching", "Continue watching", counts.watching], ["watch_later", "Watch later", counts.watchLater],
-    ] as const) {
-      const active = this.isShortcutActive(status);
-      const chip = this.shortcuts.createEl("button", {
-        text: label, attr: { "data-status": status, "aria-pressed": String(active), title: "Show across the entire library" },
-      });
-      chip.createSpan({ text: String(count) });
-      chip.onclick = () => { this.controller.openShortcut(status); this.renderAll(); };
-    }
-
     const brand = this.sidebarEl.createDiv({ cls: "opentube-brand" });
     const brandTitle = brand.createDiv({ cls: "opentube-brand-title" });
     const iconSpan = brandTitle.createSpan({ cls: "opentube-brand-icon" });
@@ -271,20 +271,20 @@ export class OpenTubeDashboardView extends ItemView {
 
     const addBtn = brand.createEl("button", {
       cls: "opentube-icon-btn",
-      attr: { "aria-label": "Add YouTube channel", title: "Add YouTube channel" },
+      attr: { "aria-label": t("addYoutube"), title: t("addYoutube") },
     });
     setIcon(addBtn, "plus");
     addBtn.addEventListener("click", () => this.openAddChannelModal());
 
     // Smart queues
     const queueGroup = this.sidebarEl.createDiv({ cls: "opentube-nav-group" });
-    queueGroup.createDiv({ cls: "opentube-nav-heading", text: "Library" });
+    queueGroup.createDiv({ cls: "opentube-nav-heading", text: t("libraryNav") });
 
     this.addNavItem(queueGroup, {
       icon: "inbox",
-      label: "Unwatched Queue",
+      label: t("queue"),
       count: counts.unwatchedQueue,
-      newCount: counts.newTotal,
+
       active:
         this.controller.state.sidebarSection === "unwatched" &&
         !this.controller.state.channelId &&
@@ -297,7 +297,7 @@ export class OpenTubeDashboardView extends ItemView {
 
     this.addNavItem(queueGroup, {
       icon: "clock",
-      label: "Watch Later",
+      label: t("watchLater"),
       count: counts.watchLater,
       active:
         this.controller.state.sidebarSection === "watch_later" &&
@@ -311,7 +311,7 @@ export class OpenTubeDashboardView extends ItemView {
 
     this.addNavItem(queueGroup, {
       icon: "check-circle",
-      label: "Watched History",
+      label: t("history"),
       count: counts.watched,
       active:
         this.controller.state.sidebarSection === "watched" &&
@@ -325,9 +325,10 @@ export class OpenTubeDashboardView extends ItemView {
 
     this.addNavItem(queueGroup, {
       icon: "layers",
-      label: "All Videos",
+      label: t("allNav"),
       count: counts.all,
       active:
+        !this.isShortcutActive("new") && !this.isShortcutActive("watching") &&
         this.controller.state.sidebarSection === "all" &&
         !this.controller.state.channelId &&
         !this.controller.state.collectionId,
@@ -337,26 +338,39 @@ export class OpenTubeDashboardView extends ItemView {
       },
     });
 
+    this.shortcuts = queueGroup.createDiv({cls:"opentube-shortcuts"});
+    for (const [status, label, count] of [
+      ["new", t("newStatus"), counts.newTotal],
+      ["watching", t("continueWatching"), counts.watching],
+    ] as const) {
+      const active = this.isShortcutActive(status);
+      const chip = this.shortcuts.createEl("button", {
+        text: label, attr: { "data-status": status, "aria-pressed": String(active), title: t("wholeLibrary") },
+      });
+      chip.createSpan({ text: String(count) });
+      chip.onclick = () => { this.controller.openShortcut(status); this.renderAll(); };
+    }
+
     if (data.savedSearches?.length) {
       const saved = this.sidebarEl.createDiv({cls:"opentube-nav-group"});
-      saved.createDiv({cls:"opentube-nav-heading",text:"Saved searches"});
+      saved.createDiv({cls:"opentube-nav-heading",text:t("savedSearches")});
       for (const {name,query} of data.savedSearches) {
         const row = saved.createDiv({cls:"ot-saved"});
         row.createEl("button",{text:name,attr:{title:name}}).onclick = () => {
           if ((query.channelId && !data.channels[query.channelId]) ||
               (query.collectionId && !data.collections[query.collectionId])) {
-            new Notice("This search refers to a missing channel or collection.");
+            new Notice(t("missingSearch"));
             return;
           }
           Object.assign(this.controller.state, query, { visibleLimit:120, selectedVideoId:null });
           this.renderAll();
         };
-        const remove = row.createEl("button",{attr:{"aria-label":"Remove search "+name,title:"Remove saved search"}});
+        const remove = row.createEl("button",{attr:{"aria-label":t("removeNamed")+name,title:t("removeSaved")}});
         setIcon(remove,"x");
         remove.onclick = async () => {
           const dialog = new Modal(this.app);
-          dialog.contentEl.createEl("p",{text:"Remove saved search “"+name+"”? Your videos will stay in the library."});
-          dialog.contentEl.createEl("button",{text:"Remove search"}).onclick = async () => {
+          dialog.contentEl.createEl("p",{text:t("removeQuestion")+name+t("removeRest")});
+          dialog.contentEl.createEl("button",{text:t("removeSearch")}).onclick = async () => {
             await this.plugin.store.deleteSearch(name);
             dialog.close();
           };
@@ -369,17 +383,17 @@ export class OpenTubeDashboardView extends ItemView {
     const favorites = channels.filter(ch => ch.favorite);
     if (favorites.length) {
       const group = this.sidebarEl.createDiv({cls:"opentube-nav-group"});
-      group.createDiv({cls:"opentube-nav-heading", text:"Favorites"});
+      group.createDiv({cls:"opentube-nav-heading", text:t("favorites")});
       for (const channel of favorites) this.renderChannelRow(group,channel,0,counts);
     }
 
     // Nested Collections & Channels
     const colGroup = this.sidebarEl.createDiv({ cls: "opentube-nav-group" });
     const colHeader = colGroup.createDiv({ cls: "opentube-nav-heading-row" });
-    colHeader.createSpan({ cls: "opentube-nav-heading", text: "Collections & Channels" });
+    colHeader.createSpan({ cls: "opentube-nav-heading", text: t("collections") });
     const newColBtn = colHeader.createEl("button", {
       cls: "opentube-mini-btn",
-      attr: { "aria-label": "New collection", title: "New collection" },
+      attr: { "aria-label": t("newCollection"), title: t("newCollection") },
     });
     setIcon(newColBtn, "folder-plus");
     newColBtn.addEventListener("click", () => {
@@ -420,7 +434,7 @@ export class OpenTubeDashboardView extends ItemView {
       if (collections.length > 0) {
         colGroup.createDiv({
           cls: "opentube-nav-subheading",
-          text: "Uncategorized",
+          text: t("uncategorized"),
         });
       }
       for (const ch of rootChannels) {
@@ -430,7 +444,7 @@ export class OpenTubeDashboardView extends ItemView {
 
     if (channels.length === 0) {
       const emptyHint = colGroup.createDiv({ cls: "opentube-sidebar-empty" });
-      emptyHint.setText("No channels yet. Click + to subscribe via URL, ID, or @handle.");
+      emptyHint.setText(t("noChannels"));
     }
   }
 
@@ -457,7 +471,7 @@ export class OpenTubeDashboardView extends ItemView {
     if (opts.newCount && opts.newCount > 0) {
       badges.createSpan({
         cls: "opentube-badge opentube-badge-new",
-        text: `${opts.newCount} new`,
+        text: formatMessage("newBadge",{count:opts.newCount}),
       });
     }
     badges.createSpan({ cls: "opentube-badge", text: String(opts.count) });
@@ -479,7 +493,7 @@ export class OpenTubeDashboardView extends ItemView {
 
     const left = row.createDiv({ cls: "opentube-nav-left" });
     const caretBtn = left.createEl("button",{cls:"opentube-caret ot-nav-button",
-      attr:{"aria-expanded":String(!col.collapsed),"aria-label":(col.collapsed ? "Expand " : "Collapse ")+col.name}});
+      attr:{"aria-expanded":String(!col.collapsed),"aria-label":(col.collapsed ? t("expand") : t("collapse"))+col.name}});
     setIcon(caretBtn, col.collapsed ? "chevron-right" : "chevron-down");
     caretBtn.addEventListener("click", (evt) => {
       evt.stopPropagation();
@@ -497,7 +511,7 @@ export class OpenTubeDashboardView extends ItemView {
       right.createSpan({
         cls: "opentube-badge opentube-badge-new",
         text: String(newCnt),
-        attr: { title: `${newCnt} new videos` },
+        attr: { title: newCnt === 1 ? t("newOne") : formatMessage("newVideos",{count:newCnt}) },
       });
     } else if (unwatchedCnt > 0) {
       right.createSpan({ cls: "opentube-badge", text: String(unwatchedCnt) });
@@ -505,7 +519,7 @@ export class OpenTubeDashboardView extends ItemView {
 
     const editBtn = right.createEl("button", {
       cls: "opentube-row-action",
-      attr: { "aria-label": "Edit collection", title: "Edit collection" },
+      attr: { "aria-label": t("editCollection"), title: t("editCollection") },
     });
     setIcon(editBtn, "pencil");
     editBtn.addEventListener("click", (evt) => {
@@ -540,7 +554,7 @@ export class OpenTubeDashboardView extends ItemView {
     });
     setIcon(ic, channel.lastError ? "alert-triangle" : isRefreshing ? "refresh-cw" : "tv");
     if (channel.lastError) {
-      ic.setAttr("title", `Last refresh failed: ${channel.lastError}`);
+      ic.setAttr("title", formatMessage("failureTitle",{error:channel.lastError}));
     }
 
     const labelEl = left.createEl("button",{
@@ -556,13 +570,13 @@ export class OpenTubeDashboardView extends ItemView {
     right.createSpan({
       cls: "opentube-badge" + (newCnt ? " opentube-badge-new" : ""),
       text: String(total),
-      attr: {title: total + " saved · " + newCnt + " new · " + unwatchedCnt + " unwatched",
-        "aria-label": total + " saved videos, " + newCnt + " new"},
+      attr: {title: total + t("savedCount") + newCnt + t("newCount") + unwatchedCnt + t("unseenCount"),
+        "aria-label": total + t("videoCount") + newCnt + t("newSuffix")},
     });
 
     const refreshBtn = right.createEl("button", {
       cls: "opentube-row-action",
-      attr: { "aria-label": "Refresh channel", title: "Refresh channel" },
+      attr: { "aria-label": t("refreshChannel"), title: t("refreshChannel") },
     });
     setIcon(refreshBtn, "refresh-cw");
     refreshBtn.addEventListener("click", (evt) => {
@@ -572,7 +586,7 @@ export class OpenTubeDashboardView extends ItemView {
 
     const cfgBtn = right.createEl("button", {
       cls: "opentube-row-action",
-      attr: { "aria-label": "Channel settings", title: "Channel settings" },
+      attr: { "aria-label": t("channelSettings"), title: t("channelSettings") },
     });
     setIcon(cfgBtn, "sliders-horizontal");
     cfgBtn.addEventListener("click", (evt) => {
@@ -594,35 +608,35 @@ export class OpenTubeDashboardView extends ItemView {
     const state = this.controller.state;
     const data = this.plugin.store.getData();
 
-    let heading = "Unwatched Queue";
+    let heading = t("queue");
     let subtext = "";
 
     if (state.channelId && data.channels[state.channelId]) {
       const ch = data.channels[state.channelId];
       heading = ch.title;
       subtext = ch.lastError
-        ? `Cached fallback • Last error: ${ch.lastError}`
+        ? formatMessage("cachedError",{error:ch.lastError})
         : ch.lastSuccessfulRefreshAt
-          ? `Last updated ${formatShortDate(ch.lastSuccessfulRefreshAt)}`
-          : "Not refreshed yet";
+          ? formatMessage("updatedAt",{when:formatShortDate(ch.lastSuccessfulRefreshAt)})
+          : t("notRefreshed");
     } else if (state.collectionId && data.collections[state.collectionId]) {
       heading = this.plugin.store.getCollectionPath(state.collectionId);
-      subtext = "Includes nested sub-collections";
+      subtext = t("nested");
     } else {
       const sectionNames: Record<SidebarSection, string> = {
-        unwatched: "Unwatched Queue",
-        watch_later: "Watch Later",
-        watched: "Watched History",
-        all: "All Discovered Videos",
+        unwatched: t("queue"),
+        watch_later: t("watchLater"),
+        watched: t("history"),
+        all: t("discovered"),
       };
       heading = sectionNames[state.sidebarSection];
       subtext = data.lastGlobalRefreshAt
-        ? `Last library check ${formatShortDate(data.lastGlobalRefreshAt)}`
-        : "Public Atom feeds • Local viewing status";
+        ? formatMessage("lastCheck",{when:formatShortDate(data.lastGlobalRefreshAt)})
+        : t("feeds");
     }
 
     const nav = this.mainHeaderEl.createEl("button", {
-      cls: "opentube-icon-btn", attr: { title: "Toggle library", "aria-label": "Toggle library" },
+      cls: "opentube-icon-btn", attr: { title: t("toggleLibrary"), "aria-label": t("toggleLibrary") },
     });
     setIcon(nav, "panel-left");
     nav.onclick = () => this.rootEl.classList.toggle("ot-toggle");
@@ -633,50 +647,29 @@ export class OpenTubeDashboardView extends ItemView {
     const actions = this.mainHeaderEl.createDiv({ cls: "opentube-header-actions" });
 
     const current = state.channelId ? data.channels[state.channelId] : undefined;
-    if (current) {
-      const title = current.favorite ? "Remove from favorites" : "Add to favorites";
-      const star = actions.createEl("button",{cls:"opentube-btn ot-star",
-        attr:{title,"aria-label":title,"aria-pressed":String(!!current.favorite)}});
-      setIcon(star,"star");
-      star.onclick = () => void this.plugin.store.updateChannel(current.id,{favorite:!current.favorite});
-    }
-
-    // Clear "New" badge action (transitions new -> unwatched, never marks watched)
-    const clearNewBtn = actions.createEl("button", {
-      cls: "opentube-btn",
-      text: "Clear New in results",
-      attr: { title: "Mark all matching New videos as Unwatched, including results below Load more" },
-    });
-    clearNewBtn.addEventListener("click", () => {
+    const clearNew = () => {
       const ids = new Set(this.visibleVideos.map(video => video.id));
       void this.plugin.store.markNewAsUnwatched(ids).then(changed => {
-        new Notice(
-          changed > 0
-            ? `Moved ${changed} video${changed === 1 ? "" : "s"} from New to Unwatched.`
-            : "No New videos to clear.",
-        );
+        new Notice(changed ? formatMessage("movedNew",{count:changed}) : t("nothingNew"));
       }).catch((error: unknown) => { new Notice(String(error)); });
-    });
+    };
 
+    actions.createEl("button",{cls:"opentube-btn mod-cta",text:t("paste")})
+      .addEventListener("click", () => this.pasteVideo());
     const addBtn = actions.createEl("button", {
       cls: "opentube-btn",
-      text: "+ Channel",
+      text: t("addSource"),
     });
     addBtn.addEventListener("click", () => this.openAddChannelModal());
 
-    if (state.channelId) {
-      const current = data.channels[state.channelId];
-      if (current) actions.createEl("button", {cls:"opentube-btn", text:"Edit channel"})
-        .addEventListener("click", () => this.editChannel(current));
-    }
     const progress = this.refreshState.progress;
     const refreshBtn = actions.createEl("button", {
-      cls: `opentube-btn mod-cta${this.refreshState.isGlobalRefreshing ? " is-busy" : ""}`,
+      cls: `opentube-btn${this.refreshState.isGlobalRefreshing ? " is-busy" : ""}`,
       text: this.refreshState.isGlobalRefreshing
-        ? (progress ? `Checking ${progress.completed}/${progress.total}` : "Refreshing…")
+        ? (progress ? formatMessage("checkingCount",{done:progress.completed,total:progress.total}) : t("refreshing"))
         : state.channelId
-          ? "Refresh Channel"
-          : "Refresh All",
+          ? t("refreshOne")
+          : t("refreshAll"),
     });
     refreshBtn.disabled = this.refreshState.isGlobalRefreshing;
     refreshBtn.addEventListener("click", () => {
@@ -687,45 +680,33 @@ export class OpenTubeDashboardView extends ItemView {
       }
     });
 
-    if (!state.channelId && !progress) {
-      const failed = Object.values(data.channels).filter(ch => ch.lastError && !ch.paused);
-      if (failed.length) {
-        const retry = actions.createEl("button", {
-          cls: "opentube-btn",
-          text: `Retry failed (${failed.length})`,
-          attr: { title: failed.slice(0, 8).map(ch => ch.title).join(", ") },
-        });
-        retry.addEventListener("click", () => void this.refreshAllChannels(true));
+    moreButton(actions,t("libraryActions"), menu => {
+      menu.addItem(i => i.setTitle(t("searchLibrary")).setIcon("file-search")
+        .onClick(() => new TranscriptModal(this.plugin).open()));
+      if (current) {
+        menu.addItem(i => i.setTitle(t("editChannel")).setIcon("pencil").onClick(() => this.editChannel(current)));
+        menu.addItem(i => i.setTitle(current.favorite ? t("removeFavorite") : t("addFavorite"))
+          .setIcon("star").onClick(() => void this.plugin.store.updateChannel(current.id,{favorite:!current.favorite})));
       }
-    }
-
-    const healthBtn = actions.createEl("button", {
-      cls: "opentube-btn", attr: { title: "Channel health", "aria-label": "Channel health" },
-    });
-    setIcon(healthBtn, "activity");
-    healthBtn.onclick = () => new HealthModal(this.app, this.plugin).open();
-
-    const ioBtn = actions.createEl("button", {
-      cls: "opentube-btn",
-      attr: { "aria-label": "Import / Export", title: "Import / Export (JSON, OPML, CSV)" },
-    });
-    setIcon(ioBtn, "arrow-up-down");
-    ioBtn.addEventListener("click", () => {
-      new ImportExportModal(this.app, this.plugin.store).open();
-    });
-
-    const baseBtn = actions.createEl("button", {
-      cls: "opentube-btn",
-      attr: { "aria-label": "Open Obsidian Base", title: "Create / Open OpenTube Videos.base" },
-    });
-    setIcon(baseBtn, "table");
-    baseBtn.addEventListener("click", () => {
-      void (async () => {
-        const path = await this.plugin.ensureVideoBase();
-        if (!path) return;
-        const file = this.app.vault.getAbstractFileByPath(path);
-        if (file instanceof TFile) await this.app.workspace.getLeaf("tab").openFile(file);
-      })().catch(() => { new Notice("OpenTube couldn’t complete this action."); });
+      const failed = Object.values(data.channels).filter(ch => ch.lastError && !ch.paused);
+      if (!current && !progress && failed.length) {
+        menu.addItem(i => i.setTitle(formatMessage("retryFailed",{count:failed.length}))
+          .setIcon("refresh-cw").onClick(() => void this.refreshAllChannels(true)));
+      }
+      menu.addItem(i => i.setTitle(t("health")).setIcon("activity")
+        .onClick(() => new HealthModal(this.app, this.plugin).open()));
+      menu.addItem(i => i.setTitle(t("transfer")).setIcon("arrow-up-down")
+        .onClick(() => new ImportExportModal(this.app, this.plugin.store).open()));
+      menu.addItem(i => i.setTitle(t("openBase")).setIcon("table").onClick(async () => {
+        try {
+          const path = await this.plugin.ensureVideoBase();
+          if (!path) return;
+          const file = this.app.vault.getAbstractFileByPath(path);
+          if (file instanceof TFile) await this.app.workspace.getLeaf("tab").openFile(file);
+        } catch { new Notice(t("actionError")); }
+      }));
+      menu.addSeparator();
+      menu.addItem(i => i.setTitle(t("clearNew")).setIcon("check-check").onClick(clearNew));
     });
   }
 
@@ -733,19 +714,6 @@ export class OpenTubeDashboardView extends ItemView {
     this.filterBarEl.empty();
     const state = this.controller.state;
 
-    const formats = this.filterBarEl.createDiv({cls:"ot-formats",
-      attr:{"aria-label":"Video format",role:"group"}});
-    for (const [value,label] of [["all","All formats"],["video","Videos"],["short","Shorts"],["live","Live"]] as const) {
-      const button = formats.createEl("button",{text:label,attr:{"aria-pressed":String(state.format === value)}});
-      button.addEventListener("click", () => {
-        state.format = value;
-        state.visibleLimit = 120;
-        for (const b of Array.from(formats.querySelectorAll("button"))) b.setAttribute("aria-pressed", String(b === button));
-        this.renderVideoList();
-        this.renderFooter();
-      });
-    }
-    formats.createSpan({text:"Formats are estimated. Correct them in Video details.",cls:"ot-format-hint"});
     // Search box
     const searchWrap = this.filterBarEl.createDiv({ cls: "opentube-search-wrap" });
     const searchIcon = searchWrap.createSpan({ cls: "opentube-search-icon" });
@@ -755,8 +723,8 @@ export class OpenTubeDashboardView extends ItemView {
       cls: "opentube-search-input",
       value: state.search,
       attr: {
-        placeholder: "Search titles, channels, descriptions… (/)",
-        "aria-label": "Search videos",
+        placeholder: t("searchHint"),
+        "aria-label": t("searchVideos"),
       },
     });
     const syncSearch = () => {
@@ -768,26 +736,26 @@ export class OpenTubeDashboardView extends ItemView {
     this.searchInputEl.addEventListener("change", syncSearch);
     this.searchInputEl.addEventListener("search", syncSearch);
 
-    const save = this.filterBarEl.createEl("button",{cls:"opentube-icon-btn",attr:{title:"Save search","aria-label":"Save search"}});
+    const save = this.filterBarEl.createEl("button",{cls:"opentube-icon-btn",attr:{title:t("saveSearch"),"aria-label":t("saveSearch")}});
     setIcon(save,"bookmark-plus");
     save.onclick = () => {
       const query = this.controller.toVideoQuery();
       const modal = new Modal(this.app);
       const form = modal.contentEl.createEl("form");
-      form.createEl("h3",{text:"Save current search"});
-      const input = form.createEl("input",{attr:{placeholder:"Search name","aria-label":"Search name",maxlength:"80"}});
+      form.createEl("h3",{text:t("saveCurrent")});
+      const input = form.createEl("input",{attr:{placeholder:t("searchName"),"aria-label":t("searchName"),maxlength:"80"}});
       input.required = true;
-      form.createEl("button",{text:"Save",type:"submit",cls:"mod-cta"});
+      form.createEl("button",{text:t("save"),type:"submit",cls:"mod-cta"});
       form.onsubmit = async event => {
         event.preventDefault();
         if (await this.plugin.store.saveSearch(input.value,query)) modal.close();
-        else new Notice("Choose a unique, nonempty search name.");
+        else new Notice(t("uniqueName"));
       };
       modal.open();
       input.focus();
     };
 
-    const select = this.filterBarEl.createEl("button",{text:this.selecting ? "Done" : "Select"});
+    const select = this.filterBarEl.createEl("button",{text:this.selecting ? t("done") : t("choose")});
     select.onclick = () => {
       this.selecting = !this.selecting;
       this.checked.clear();
@@ -795,19 +763,31 @@ export class OpenTubeDashboardView extends ItemView {
       this.renderVideoList();
     };
 
+    const formats = this.filterBarEl.createEl("select",{cls:"opentube-select",
+      attr:{"aria-label":t("format"),title:t("estimate")}});
+    for (const [value,label] of [["all",t("formats")],["video",t("formatVideos")],["short",t("shorts")],["live",t("live")]] as const) {
+      formats.createEl("option",{value,text:label}).selected = state.format === value;
+    }
+    formats.onchange = () => {
+      state.format = formats.value as typeof state.format;
+      state.visibleLimit = 120;
+      this.renderVideoList();
+      this.renderFooter();
+    };
+
     // Status filter
     const statusSelect = this.filterBarEl.createEl("select", {
       cls: "opentube-select",
-      attr: { "aria-label": "Filter by status" },
+      attr: { "aria-label": t("filterStatus") },
     });
     const statusOptions: Array<[StatusFilter, string]> = [
-      ["all", "All Statuses"],
-      ["unwatched_queue", "Unwatched Queue"],
-      ["new", "New"],
-      ["unwatched", "Unwatched"],
-      ["watching", "Watching"],
-      ["watched", "Watched"],
-      ["watch_later", "Watch Later"],
+      ["all", t("allStatus")],
+      ["unwatched_queue", t("queue")],
+      ["new", t("newStatus")],
+      ["unwatched", t("unwatched")],
+      ["watching", t("watching")],
+      ["watched", t("watched")],
+      ["watch_later", t("watchLater")],
     ];
     for (const [val, label] of statusOptions) {
       const opt = statusSelect.createEl("option", { value: val, text: label });
@@ -822,15 +802,15 @@ export class OpenTubeDashboardView extends ItemView {
     // Date range filter
     const dateSelect = this.filterBarEl.createEl("select", {
       cls: "opentube-select",
-      attr: { "aria-label": "Filter by publication date" },
+      attr: { "aria-label": t("filterDate") },
     });
     const dateOptions: Array<[DateRangeFilter, string]> = [
-      ["all", "Any Date"],
-      ["today", "Today"],
-      ["7d", "Last 7 Days"],
-      ["30d", "Last 30 Days"],
-      ["90d", "Last 90 Days"],
-      ["year", "Last Year"],
+      ["all", t("anyDate")],
+      ["today", t("today")],
+      ["7d", t("week")],
+      ["30d", t("month")],
+      ["90d", t("quarter")],
+      ["year", t("year")],
     ];
     for (const [val, label] of dateOptions) {
       const opt = dateSelect.createEl("option", { value: val, text: label });
@@ -845,13 +825,13 @@ export class OpenTubeDashboardView extends ItemView {
     // Sort selector
     const sortSelect = this.filterBarEl.createEl("select", {
       cls: "opentube-select",
-      attr: { "aria-label": "Sort videos" },
+      attr: { "aria-label": t("sort") },
     });
     const sortOptions: Array<[SortOrder, string]> = [
-      ["newest", "Newest First"],
-      ["oldest", "Oldest First"],
-      ["channel", "Channel A–Z"],
-      ["title", "Title A–Z"],
+      ["newest", t("newest")],
+      ["oldest", t("oldest")],
+      ["channel", t("channelAZ")],
+      ["title", t("titleAZ")],
     ];
     for (const [val, label] of sortOptions) {
       const opt = sortSelect.createEl("option", { value: val, text: label });
@@ -866,7 +846,7 @@ export class OpenTubeDashboardView extends ItemView {
     const modeToggle = this.filterBarEl.createDiv({ cls: "opentube-mode-toggle" });
     const gridBtn = modeToggle.createEl("button", {
       cls: `opentube-icon-btn${state.viewMode === "grid" ? " is-active" : ""}`,
-      attr: { "aria-label": "Thumbnail Grid view", title: "Thumbnail Grid (v)" },
+      attr: { "aria-label": t("gridLabel"), title: t("gridHint") },
     });
     setIcon(gridBtn, "layout-grid");
     gridBtn.addEventListener("click", () => {
@@ -879,7 +859,7 @@ export class OpenTubeDashboardView extends ItemView {
 
     const listBtn = modeToggle.createEl("button", {
       cls: `opentube-icon-btn${state.viewMode === "list" ? " is-active" : ""}`,
-      attr: { "aria-label": "Compact List view", title: "Compact List (v)" },
+      attr: { "aria-label": t("listLabel"), title: t("listHint") },
     });
     setIcon(listBtn, "list");
     listBtn.addEventListener("click", () => {
@@ -897,22 +877,22 @@ export class OpenTubeDashboardView extends ItemView {
     this.bulkBar.empty();
     if (!this.selecting) return;
     const loaded = this.visibleVideos.slice(0,this.controller.state.visibleLimit);
-    this.bulkBar.createSpan({text:this.checked.size+" selected",attr:{"aria-live":"polite"}});
+    this.bulkBar.createSpan({text:this.checked.size+t("selectedCount"),attr:{"aria-live":"polite"}});
     const choose = (videos: VideoItem[]) => {
       this.checked = new Set(videos.map(v => v.id));
       this.renderVideoList();
     };
-    this.bulkBar.createEl("button",{text:"Loaded ("+loaded.length+")"}).onclick = () => choose(loaded);
+    this.bulkBar.createEl("button",{text:t("loaded")+loaded.length+")"}).onclick = () => choose(loaded);
     if (loaded.length < this.visibleVideos.length) {
-      this.bulkBar.createEl("button",{text:"All matches ("+this.visibleVideos.length+")"}).onclick = () => choose(this.visibleVideos);
+      this.bulkBar.createEl("button",{text:t("allMatches")+this.visibleVideos.length+")"}).onclick = () => choose(this.visibleVideos);
     }
-    this.bulkBar.createEl("button",{text:"Clear"}).onclick = () => choose([]);
-    const picker = this.bulkBar.createEl("select",{attr:{"aria-label":"Bulk action"}});
-    for (const [value,text] of [["","Choose action"],["watched","Mark watched"],["unwatched","Mark unwatched"],
-      ["watching","Mark watching"],["later","Add to Watch later"],["remove_later","Remove from Watch later"]]) {
+    this.bulkBar.createEl("button",{text:t("clear")}).onclick = () => choose([]);
+    const picker = this.bulkBar.createEl("select",{attr:{"aria-label":t("bulk")}});
+    for (const [value,text] of [["",t("chooseAction")],["watched",t("bulkWatch")],["unwatched",t("bulkUnwatch")],
+      ["watching",t("markWatching")],["later",t("addLater")],["remove_later",t("removeLater")]]) {
       picker.createEl("option",{value,text});
     }
-    const apply = this.bulkBar.createEl("button",{text:"Apply",cls:"mod-cta"});
+    const apply = this.bulkBar.createEl("button",{text:t("apply"),cls:"mod-cta"});
     apply.disabled = true;
     picker.onchange = () => { apply.disabled = !picker.value || !this.checked.size; };
     apply.onclick = async () => {
@@ -922,7 +902,7 @@ export class OpenTubeDashboardView extends ItemView {
         const count = await this.plugin.store.bulkUpdate(ids, picker.value as WatchStatus | "later" | "remove_later");
       this.checked.clear();
       this.renderVideoList();
-      new Notice(this.plugin.store.hasSaveError ? "Changes are in memory only. Retry save." : "Updated "+count+" videos.");
+      new Notice(this.plugin.store.hasSaveError ? t("memoryOnly") : count === 1 ? t("updatedOne") : t("updated")+count+t("videoSuffix"));
       } catch (e) { apply.disabled = false; new Notice(String(e)); }
     };
   }
@@ -933,6 +913,7 @@ export class OpenTubeDashboardView extends ItemView {
 
     const data = this.plugin.store.getData();
     this.visibleVideos = queryVideos(data, this.controller.toVideoQuery());
+    this.rootEl?.classList.toggle("ot-welcome", !Object.keys(data.channels).length && !Object.keys(data.videos).length);
     if (this.shortcuts) {
       this.shortcuts.querySelectorAll("button[data-status]").forEach(btn =>
         btn.setAttribute("aria-pressed", String(this.isShortcutActive(btn.getAttribute("data-status")))));
@@ -952,27 +933,20 @@ export class OpenTubeDashboardView extends ItemView {
         this.refreshState.isGlobalRefreshing || this.refreshState.activeChannelIds.size > 0,
       );
       const messages = {
-        welcome: ["Follow your first channel", "Use a YouTube @handle, channel URL or ID. You can also import CSV or OPML subscriptions or an OpenTube JSON backup."],
-        refreshing: ["Checking for uploads…", "Videos will appear here as channels respond."],
-        fetch: ["No uploads saved yet", "Refresh your subscriptions to check YouTube for recent videos."],
-        filtered: ["No matching videos", "Try All formats or clear the other filters. Format estimates depend on the available video metadata."],
-        scope: ["No videos in this selection", "Choose another channel or collection, or browse all videos."],
-        unwatched: ["You’re caught up", "There’s nothing left in your unwatched queue."],
-        watch_later: ["Watch Later is empty", "Select a video and press L to save it here."],
-        watched: ["No watched videos yet", "Select a video and press W to mark it as watched."],
-        all: ["No videos to display", "Check your channel selection."],
+        welcome: [t("welcome"), t("welcomeInfo")],
+        refreshing: [t("checkingUploads"), t("respond")],
+        fetch: [t("noUploads"), t("refreshHint")],
+        filtered: [t("noVideos"), t("resetHint")],
+        scope: [t("noSelection"), t("differentChannel")],
+        unwatched: [t("caughtUp"), t("queueEmpty")],
+        watch_later: [t("laterEmpty"), t("laterHint")],
+        watched: [t("historyEmpty"), t("historyHint")],
+        all: [t("emptyList"), t("checkChannels")],
       };
       const [heading, description] = messages[state];
       empty.createEl("h3", { text: heading });
       empty.createEl("p", { text: description });
-      if (state === "welcome") {
-        const guide = empty.createDiv({cls:"ot-first-use"});
-        const prefs = data.settings;
-        guide.createEl("p",{text: "Adding or refreshing a channel contacts YouTube. No Google sign-in is needed."});
-        guide.createEl("p",{text: (prefs.autoRefreshEnabled ? "Scheduled checks on" : "Manual checks only") +
-          " · " + (prefs.loadRemoteThumbnails ? "Remote thumbnails on" : "Local placeholders")});
-        guide.createEl("p",{text:"After adding a channel, select a video. Press L to save it for later or N to create a note. Opening a video leaves its status unchanged."});
-      }
+      if (state === "welcome") firstNoteGuide(empty);
       const actions = empty.createDiv({ cls: "opentube-empty-actions" });
       const button = (text: string, action: () => void) => {
         const btn = actions.createEl("button", { text });
@@ -980,13 +954,15 @@ export class OpenTubeDashboardView extends ItemView {
         return btn;
       };
       if (state === "welcome") {
-        button("Guided setup", () => setup(this.plugin));
-        button("Add channel", () => this.openAddChannelModal()).addClass("mod-cta");
-        button("Import library", () => new ImportExportModal(this.app, this.plugin.store).open());
+        button(t("paste"), () => this.pasteVideo()).addClass("mod-cta");
+        button(t("guided"), () => setup(this.plugin));
+        button(t("addChannel"), () => this.openAddChannelModal());
+        button(t("importLibrary"), () => new ImportExportModal(this.app, this.plugin.store).open());
+        this.renderThumbnailChoice(empty, false);
       } else if (state === "fetch") {
-        button("Refresh all", () => void this.refreshAllChannels());
+        button(t("refreshAllEmpty"), () => void this.refreshAllChannels());
       } else if (state !== "refreshing") {
-        button(state === "filtered" ? "Clear filters" : "Show all videos", () => {
+        button(state === "filtered" ? t("clearFilters") : t("showAll"), () => {
           this.controller.clearFilters();
           if (state !== "filtered") this.controller.selectSidebarSection("all");
           this.renderAll();
@@ -1013,7 +989,7 @@ export class OpenTubeDashboardView extends ItemView {
       const moreWrap = this.contentElArea.createDiv({ cls: "opentube-load-more" });
       const btn = moreWrap.createEl("button", {
         cls: "opentube-btn",
-        text: `Show more (${this.visibleVideos.length - limit} remaining)`,
+        text: formatMessage("more",{count:this.visibleVideos.length - limit}),
       });
       btn.addEventListener("click", () => {
         this.controller.state.visibleLimit += 120;
@@ -1021,6 +997,32 @@ export class OpenTubeDashboardView extends ItemView {
         this.renderFooter();
       });
     }
+  }
+
+  private renderThumbnailChoice(parent: HTMLElement, compact: boolean): void {
+    const images = this.plugin.store.getSettings().loadRemoteThumbnails;
+    const choice = parent.createDiv({cls:compact ? "ot-thumbnail-choice ot-thumbnail-compact" : "ot-thumbnail-choice"});
+    if (!compact) {
+      const label = choice.createDiv();
+      label.createEl("strong", {text:t("thumbnailChoice")});
+      label.createDiv({text:t("thumbnailHelp")});
+    }
+    const state = images ? t("thumbOn") : t("thumbOff");
+    const toggle = choice.createEl("button", {
+      text: compact ? t("thumbnailChoice") + " · " + state : state,
+      attr: {role:"switch", "aria-checked":String(images), "aria-label":t("thumbnailChoice"),
+        title:t("thumbnailHelp"), "aria-description":t("thumbnailHelp")},
+    });
+    toggle.addEventListener("click", () => {
+      toggle.disabled = true;
+      void this.plugin.store.updateSettings({loadRemoteThumbnails: !images}).then(() => {
+        const region = compact ? this.footerEl : this.contentElArea;
+        region.querySelector<HTMLButtonElement>(".ot-thumbnail-choice button")?.focus({preventScroll:true});
+      }).catch(() => {
+        toggle.disabled = false;
+        new Notice(t("stillUnsaved"));
+      });
+    });
   }
 
   private buildVideoItemElement(video: VideoItem): HTMLElement {
@@ -1037,8 +1039,8 @@ export class OpenTubeDashboardView extends ItemView {
     });
 
     // Thumbnail (grid & compact thumbnail in list)
-    const thumbWrap = item.createDiv({ cls: "opentube-thumb-wrap" });
-    thumbWrap.setAttr("title", "Play using your default player");
+    const thumbWrap = item.createEl("button",{ cls: "opentube-thumb-wrap",attr:{"aria-label":t("playTitle") + video.title} });
+    thumbWrap.setAttr("title", t("defaultPlay"));
     thumbWrap.addEventListener("click", (evt) => {
       evt.stopPropagation();
       this.setSelectedVideo(video.id);
@@ -1046,10 +1048,12 @@ export class OpenTubeDashboardView extends ItemView {
     });
 
     if (settings.loadRemoteThumbnails) {
+      const fallback = buildFallbackThumbnailUrl(video.id);
+      const source = validateThumbnailUrl(video.thumbnailUrl, video.id) ?? fallback;
+      let retry = source !== fallback;
       const img = thumbWrap.createEl("img", {
         cls: "opentube-thumb",
         attr: {
-          src: validateThumbnailUrl(video.thumbnailUrl, video.id) ?? buildFallbackThumbnailUrl(video.id),
           alt: video.title,
           loading: "lazy",
           referrerpolicy: "no-referrer",
@@ -1057,9 +1061,16 @@ export class OpenTubeDashboardView extends ItemView {
       });
       img.addEventListener("load", () => this.plugin.store.activity.record("image"));
       img.addEventListener("error", () => {
+        // Only retry a distinct feed URL once, while this card is still in the dashboard.
+        if (retry && img.isConnected && this.plugin.store.getSettings().loadRemoteThumbnails) {
+          retry = false;
+          img.src = fallback;
+          return;
+        }
         img.remove();
         this.renderThumbPlaceholder(thumbWrap, video);
       });
+      img.src = source;
     } else {
       this.renderThumbPlaceholder(thumbWrap, video);
     }
@@ -1067,13 +1078,13 @@ export class OpenTubeDashboardView extends ItemView {
     // Status pill overlay
     thumbWrap.createSpan({
       cls: `opentube-status-pill pill-${video.watchStatus}`,
-      text: STATUS_LABELS[video.watchStatus],
+      text: statusLabel(video.watchStatus),
     });
 
     if (video.watchLater) {
       thumbWrap.createSpan({
         cls: "opentube-wl-pill",
-        text: "Watch Later",
+        text: t("watchLater"),
       });
     }
 
@@ -1088,7 +1099,7 @@ export class OpenTubeDashboardView extends ItemView {
       attr: {
         href: buildWatchUrl(video.id),
         rel: "noreferrer noopener",
-        title: "Open with your default player",
+        title: t("defaultOpen"),
       },
     });
     titleLink.addEventListener("click", (evt) => {
@@ -1102,11 +1113,11 @@ export class OpenTubeDashboardView extends ItemView {
     const chBtn = metaRow.createEl("button", {
       cls: "opentube-channel-link",
       text: video.channelTitle,
-      attr: { title: `Filter by ${video.channelTitle}` },
+      attr: { title: formatMessage("filterChannel",{channel:video.channelTitle}) },
     });
     chBtn.addEventListener("click", (evt) => {
       evt.stopPropagation();
-      this.controller.selectChannel(video.channelId);
+      this.controller.selectChannel(this.plugin.store.getChannel(video.channelId) ? video.channelId : video.playlistIds?.[0] ?? video.channelId);
       this.renderAll();
     });
 
@@ -1118,16 +1129,16 @@ export class OpenTubeDashboardView extends ItemView {
     });
 
     const kind = formatOf(video);
-    if (kind !== "video") metaRow.createSpan({cls:"opentube-archived-tag", text:kind === "live" ? "Live" : "Short"});
+    if (kind !== "video") metaRow.createSpan({cls:"opentube-archived-tag", text:kind === "live" ? t("live") : t("short")});
     if (video.durationSeconds && this.controller.state.viewMode === "list")
       metaRow.createSpan({cls:"ot-time-inline",text:clock(video.durationSeconds)});
     if (!video.inLatestFeed) {
       metaRow.createSpan({
         cls: "opentube-archived-tag",
-        text: "Archived",
+        text: t("archived"),
         attr: {
           title:
-            "Saved locally outside the latest channel feed.",
+            t("archivedHelp"),
         },
       });
     }
@@ -1136,7 +1147,7 @@ export class OpenTubeDashboardView extends ItemView {
     const actions = body.createDiv({ cls: "opentube-video-actions" });
 
     if (this.selecting) {
-      const box = actions.createEl("input",{type:"checkbox",attr:{"aria-label":"Select "+video.title}});
+      const box = actions.createEl("input",{type:"checkbox",attr:{"aria-label":t("selectTitle")+video.title}});
       box.checked = this.checked.has(video.id);
       item.classList.toggle("ot-checked", box.checked);
       box.onclick = event => event.stopPropagation();
@@ -1147,64 +1158,19 @@ export class OpenTubeDashboardView extends ItemView {
         this.renderBulk();
       };
     }
-    const statusSelect = actions.createEl("select", {
-      cls: "opentube-status-select",
-      attr: { "aria-label": "Viewing status" },
-    });
-    for (const status of ["new", "unwatched", "watching", "watched"] as WatchStatus[]) {
-      const opt = statusSelect.createEl("option", {
-        value: status,
-        text: STATUS_LABELS[status],
-      });
-      if (status === video.watchStatus) opt.selected = true;
-    }
-    statusSelect.addEventListener("click", (evt) => evt.stopPropagation());
-    statusSelect.addEventListener("change", (evt) => {
-      evt.stopPropagation();
-      void this.plugin.store.setVideoStatus(video.id, statusSelect.value as WatchStatus);
-    });
-
     const play = actions.createEl("button", {cls:"opentube-mini-btn",
-      attr:{"aria-label":"Play with…",title:"Play with…"}});
+      attr:{"aria-label":t("playWith"),title:t("playWith")}});
     setIcon(play, "play");
     play.addEventListener("click", evt => {
       evt.stopPropagation();
       this.choosePlayer(video);
     });
 
-    const watchedBtn = actions.createEl("button", {
-      cls: `opentube-mini-btn${video.watchStatus === "watched" ? " is-active" : ""}`,
-      attr: {
-        "aria-label": video.watchStatus === "watched" ? "Mark Unwatched" : "Mark Watched",
-        title: video.watchStatus === "watched" ? "Mark Unwatched (w)" : "Mark Watched (w)",
-      },
-    });
-    setIcon(watchedBtn, "check");
-    watchedBtn.addEventListener("click", (evt) => {
-      evt.stopPropagation();
-      const next: WatchStatus =
-        video.watchStatus === "watched" ? "unwatched" : "watched";
-      void this.plugin.store.setVideoStatus(video.id, next);
-    });
-
-    const wlBtn = actions.createEl("button", {
-      cls: `opentube-mini-btn${video.watchLater ? " is-active" : ""}`,
-      attr: {
-        "aria-label": video.watchLater ? "Remove from Watch Later" : "Add to Watch Later",
-        title: "Toggle Watch Later (l)",
-      },
-    });
-    setIcon(wlBtn, "clock");
-    wlBtn.addEventListener("click", (evt) => {
-      evt.stopPropagation();
-      void this.plugin.store.toggleWatchLater(video.id);
-    });
-
     const noteBtn = actions.createEl("button", {
       cls: `opentube-mini-btn${video.notePath ? " is-active" : ""}`,
       attr: {
-        "aria-label": video.notePath ? "Open / Sync Obsidian note" : "Create Obsidian note",
-        title: video.notePath ? "Open / Sync Note (n)" : "Create Note (n)",
+        "aria-label": video.notePath ? t("openSync") : t("createObsidian"),
+        title: video.notePath ? t("syncHint") : t("createHint"),
       },
     });
     setIcon(noteBtn, "file-text");
@@ -1213,40 +1179,53 @@ export class OpenTubeDashboardView extends ItemView {
       void this.openNoteSafely(video);
     });
 
-    if (settings.openMarksEnabled) {
-      const omBtn = actions.createEl("button", {
-        cls: `opentube-mini-btn${video.savedToOpenMarks ? " is-active" : ""}`,
-        attr: {
-          "aria-label": video.savedToOpenMarks ? "Find or restore bookmark" : "Save link to OpenMarks",
-          title: video.savedToOpenMarks ? "Find or restore bookmark (b)" : "Save to OpenMarks (b)",
-        },
-      });
-      setIcon(omBtn, "bookmark");
-      omBtn.addEventListener("click", (evt) => {
-        evt.stopPropagation();
-        void this.saveToOpenMarks(video);
-      });
-    }
-
-    const detailBtn = actions.createEl("button", {
-      cls: "opentube-mini-btn",
-      attr: { "aria-label": "Video details", title: "Details & description" },
+    noteBtn.createSpan({text:t("shortNote")});
+    const wlBtn = actions.createEl("button", {
+      cls: `opentube-mini-btn${video.watchLater ? " is-active" : ""}`,
+      attr: {
+        "aria-label": video.watchLater ? t("removeWatchLater") : t("addWatchLater"),
+        title: t("laterToggle"),
+      },
     });
-    setIcon(detailBtn, "info");
-    detailBtn.addEventListener("click", (evt) => {
+    setIcon(wlBtn, "clock");
+    wlBtn.addEventListener("click", (evt) => {
       evt.stopPropagation();
-      new VideoDetailModal(this.app, video, {
-        onMetadata: (format, seconds) => this.plugin.store.setVideoMetadata(video.id,format,seconds),
-        onChoosePlayer: (v) => this.choosePlayer(v),
-        onStatusChange: async (v, s) => {
-          await this.plugin.store.setVideoStatus(v.id, s);
-        },
-        onToggleWatchLater: async (v) => {
-          await this.plugin.store.toggleWatchLater(v.id);
-        },
-        onCreateOrOpenNote: (v, notes) => this.createOrOpenVideoNote(v, notes),
-        onSaveToOpenMarks: (v) => this.saveToOpenMarks(v),
-      }).open();
+      void this.plugin.store.toggleWatchLater(video.id);
+    });
+
+    moreButton(actions,t("videoActions"),menu => {
+      menu.addItem(i => i.setTitle(t("details")).setIcon("info").onClick(() => {
+          new VideoDetailModal(this.app, video, {
+            drafts: this.plugin.drafts,
+            onMetadata: (format, seconds) => this.plugin.store.setVideoMetadata(video.id,format,seconds),
+            onTranscript: v => new TranscriptModal(this.plugin,v).open(),
+            onChoosePlayer: (v) => this.choosePlayer(v),
+            onStatusChange: async (v, s) => {
+              await this.plugin.store.setVideoStatus(v.id, s);
+            },
+            onToggleWatchLater: async (v) => {
+              await this.plugin.store.toggleWatchLater(v.id);
+            },
+            onCreateOrOpenNote: (v, notes) => this.createOrOpenVideoNote(v, notes),
+            onSaveToOpenMarks: (v) => this.saveToOpenMarks(v),
+            onRemoveBookmark: v => new RemoveBookmarkModal(this.plugin,v).open(),
+          }).open();
+      }));
+      if (settings.openMarksEnabled) {
+        menu.addItem(i => i.setTitle(video.savedToOpenMarks ? t("restoreBookmark") : t("bookmark"))
+          .setIcon("bookmark").onClick(() => void this.saveToOpenMarks(video)));
+      }
+      if (video.savedToOpenMarks) {
+        menu.addItem(i => i.setTitle(t("removeBookmark")).setIcon("bookmark-minus")
+          .onClick(() => new RemoveBookmarkModal(this.plugin,video).open()));
+      }
+      menu.addSeparator();
+      for (const status of ["watched","watching","unwatched","new"] as const) {
+        const title = status === "watched" ? t("markWatched") :
+          status === "unwatched" ? t("markUnwatched") : statusLabel(status);
+        menu.addItem(i => i.setTitle(title).setChecked(video.watchStatus === status)
+          .onClick(() => void this.plugin.store.setVideoStatus(video.id,status)));
+      }
     });
 
     return item;
@@ -1268,10 +1247,11 @@ export class OpenTubeDashboardView extends ItemView {
     this.footerEl.empty();
     const showing = Math.min(this.visibleVideos.length, this.controller.state.visibleLimit);
     this.footerEl.createSpan({
-      text: `Showing ${showing} of ${this.visibleVideos.length} videos`,
+      text: formatMessage("showing",{shown:showing,total:this.visibleVideos.length}),
     });
-    this.footerEl.createEl("button",{text:"Privacy and activity"}).onclick = () => privacy(this.plugin);
-    this.footerEl.createEl("button",{text:"Shortcuts (?)"}).onclick = () => shortcuts(this.plugin);
+    if (showing > 0) this.renderThumbnailChoice(this.footerEl, true);
+    this.footerEl.createEl("button",{text:t("privacy")}).onclick = () => privacy(this.plugin);
+    this.footerEl.createEl("button",{text:t("shortcuts")}).onclick = () => shortcuts(this.plugin);
   }
 
   // ---------- Selection & Keyboard ----------
@@ -1371,7 +1351,7 @@ export class OpenTubeDashboardView extends ItemView {
 
   private choosePlayer(video: VideoItem): void {
     const modal = new Modal(this.app);
-    modal.titleEl.setText("Play with…");
+    modal.titleEl.setText(t("playWith"));
     modal.contentEl.createEl("p", { text: video.title });
     const option = (label: string, description: string, action: () => void | Promise<void>) => {
       const row = modal.contentEl.createDiv({ cls: "opentube-player-choice" });
@@ -1381,73 +1361,124 @@ export class OpenTubeDashboardView extends ItemView {
       };
       row.createSpan({ text: description });
     };
-    option("Default browser", "For Premium, sign in to YouTube in your browser.", () => void this.openVideoOnYouTube(video));
-    if (Platform.isMacOS) {
-      option("DuckDuckGo for Mac", "Enable Duck Player in DuckDuckGo to limit tracking. YouTube can still log views.", () => void this.openDuck(video));
+    option(t("defaultBrowser"), t("premium"), () => void this.openVideoOnYouTube(video));
+    if (Platform.isMacOS && !mobileBuild) {
+      option(t("duckMac"), t("duckHelp"), () => void this.openDuck(video));
     }
-    option("In Obsidian", "Loads a YouTube privacy-enhanced embed. Google receives requests and ads may appear.", () => this.playEmbedded(video));
-    option("Copy link", "Copy the public video URL without opening YouTube.", async () => {
+    option(t("inApp"), t("embedInfo"), () => this.playEmbedded(video));
+    option(t("copy"), t("copyHelp"), async () => {
       try {
         await navigator.clipboard.writeText(buildWatchUrl(video.id));
-        new Notice("Video link copied.");
+        new Notice(t("copied"));
       } catch {
-        new Notice("Couldn’t copy the link. You can select the URL in video details.");
+        new Notice(t("copyFailed"));
       }
     });
-    modal.contentEl.createEl("button", { text: "Cancel" }).onclick = () => modal.close();
+    modal.contentEl.createEl("button", { text: t("cancelAction") }).onclick = () => modal.close();
     modal.open();
   }
 
   private playDefault(video: VideoItem): void {
     const destination = this.plugin.store.getSettings().playback;
     if (destination === "ask") this.choosePlayer(video);
+    else if (destination === "duckduckgo" && (mobileBuild || !Platform.isMacOS)) this.choosePlayer(video);
     else if (destination === "duckduckgo") void this.openDuck(video);
     else if (destination === "embedded") this.playEmbedded(video);
     else void this.openVideoOnYouTube(video);
   }
 
-  private async openDuck(video: VideoItem): Promise<void> {
-    if (!Platform.isMacOS) {
-      new Notice("DuckDuckGo routing requires macOS. Choose a different player in OpenTube settings.");
+  private pasteVideo(): void {
+    const modal = new Modal(this.app);
+    modal.titleEl.setText(t("paste"));
+    const root = modal.contentEl;
+    root.createEl("p",{text:t("pasteInfo")});
+    const form = root.createEl("form",{cls:"ot-direct-video"});
+    const url = form.createEl("input",{type:"text",attr:{placeholder:t("url"),"aria-label":t("url"),maxlength:"2048"}});
+    const title = form.createEl("input",{type:"text",attr:{placeholder:t("newTitle"),"aria-label":t("videoTitle"),maxlength:"300"}});
+    const error = form.createEl("p",{attr:{role:"alert"}});
+    const play = form.createEl("button",{type:"submit",cls:"mod-cta",text:t("play")});
+    const note = form.createEl("button",{type:"button",text:t("createNote")});
+    const run = async (embed:boolean) => {
+      if (play.disabled) return;
+      play.disabled = note.disabled = true;
+      try {
+        const id = videoId(url.value);
+        const video = this.plugin.store.getVideo(id) ?? {id,title:sanitizeText(title.value,300) || "YouTube video " + id};
+        if (embed) {
+          modal.close();
+          this.playEmbedded(video);
+        } else {
+          await this.noteForLink(video,"",true);
+          modal.close();
+        }
+      } catch (e) {
+        error.setText(actionMessage(e,"openVideoError"));
+      } finally { play.disabled = note.disabled = false; }
+    };
+    form.onsubmit = event => { event.preventDefault(); void run(true); };
+    note.onclick = () => void run(false);
+    modal.open();
+    url.focus();
+  }
+
+  private async noteForLink(video:Pick<VideoItem,"id"|"title">,entry:string,open:boolean) {
+    const known = this.plugin.store.getVideo(video.id);
+    if (known) return this.createOrOpenVideoNote(known,entry,open);
+    const path = await this.plugin.noteService.saveDirectNote(video.id,video.title,this.plugin.store.getSettings(),entry);
+    if (open) {
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (!(file instanceof TFile)) throw Error(t("missingNote"));
+      await openNote(this.app.workspace,file);
+    }
+  }
+
+  private async openDuck(video: Pick<VideoItem,"id"|"title">): Promise<void> {
+    if (!Platform.isMacOS || mobileBuild) {
+      new Notice(t("macOnly"));
       return;
     }
     try {
       this.plugin.store.activity.record("duck");
       await openDuckBrowser(video.id);
-      await this.plugin.store.recordVideoOpened(video.id);
+      if (this.plugin.store.getVideo(video.id)) await this.plugin.store.recordVideoOpened(video.id);
     } catch {
-      new Notice("Couldn’t open DuckDuckGo for Mac. Check the installation or choose another player.");
+      new Notice(t("duckError"));
     }
   }
 
-  private playEmbedded(video: VideoItem): void {
+  private playEmbedded(video: Pick<VideoItem,"id"|"title">): void {
       const modal = new Modal(this.app);
       this.plugin.store.activity.record("embed");
       modal.modalEl.addClass("opentube-player");
       modal.titleEl.setText(video.title);
-      modal.contentEl.createEl("iframe", {attr:{
-        src:"https://www.youtube-nocookie.com/embed/" + encodeURIComponent(video.id),
+      const playback=modal.contentEl.createDiv({cls:"ot-playback-body"});
+      const frame = playback.createEl("iframe", {attr:{
+        src:"https://www.youtube-nocookie.com/embed/" + encodeURIComponent(video.id) + "?enablejsapi=1",
         title:video.title, allow:"encrypted-media; picture-in-picture; fullscreen",
         referrerpolicy:"strict-origin-when-cross-origin", allowfullscreen:""
       }});
-      modal.contentEl.createEl("p", {text:"If YouTube blocks playback here, open the video in your browser."});
-      modal.contentEl.createEl("button",{text:"Open in browser"}).addEventListener("click", () => {
+      const dispose = captureControls(playback,frame,video.id,
+        entry => this.noteForLink(video,entry,false),this.plugin.drafts,modal.scope,this.plugin.store.getSettings().captureKey,
+        () => this.plugin.noteService.savedMoments(video.id,this.plugin.store.getSettings(),this.plugin.store.getVideo(video.id)),
+        seek=>playerTranscript(modal.contentEl,this.plugin,video,seek));
+      playback.createEl("p", {text:t("blocked")});
+      playback.createEl("button",{text:t("browser")}).addEventListener("click", () => {
         modal.close();
         void this.openVideoOnYouTube(video);
       });
-      if (Platform.isMacOS) modal.contentEl.createEl("button",{text:"Open in DuckDuckGo"}).onclick = () => {
+      if (Platform.isMacOS && !mobileBuild) playback.createEl("button",{text:t("duck")}).onclick = () => {
         modal.close();
         void this.openDuck(video);
       };
-      modal.contentEl.createEl("button",{text:"Close player"}).onclick = () => modal.close();
-      modal.onClose = () => modal.contentEl.empty();
+      playback.createEl("button",{text:t("closePlayer")}).onclick = () => modal.close();
+      modal.onClose = () => { dispose(); modal.contentEl.empty(); };
       modal.open();
-      void this.plugin.store.recordVideoOpened(video.id);
+      if (this.plugin.store.getVideo(video.id)) void this.plugin.store.recordVideoOpened(video.id);
   }
 
-  private async openVideoOnYouTube(video: VideoItem): Promise<void> {
+  private async openVideoOnYouTube(video: Pick<VideoItem,"id"|"title">): Promise<void> {
     // Strictly records lastOpenedAt ONLY — NEVER marks video as watched!
-    await this.plugin.store.recordVideoOpened(video.id);
+    if (this.plugin.store.getVideo(video.id)) await this.plugin.store.recordVideoOpened(video.id);
     this.plugin.store.activity.record("browser");
     this.rootEl.ownerDocument.defaultView?.open(buildWatchUrl(video.id), "_blank", "noopener,noreferrer");
   }
@@ -1460,6 +1491,7 @@ export class OpenTubeDashboardView extends ItemView {
   private async createOrOpenVideoNote(
     video: VideoItem,
     personalNotes = "",
+    open = true,
   ): Promise<void> {
     const channel = this.plugin.store.getChannel(video.channelId);
     const colPath = channel?.collectionId
@@ -1474,16 +1506,20 @@ export class OpenTubeDashboardView extends ItemView {
       settings,
       personalNotes,
     );
-    await this.plugin.store.linkVideoNote(video.id, result.path);
+    // The Markdown write succeeded. Don't invite a second append if follow-up actions fail.
+    try { await this.plugin.store.linkVideoNote(video.id, result.path); }
+    catch { new Notice(t("notePath") + result.path + t("linkFailed")); return; }
     new Notice(
       result.created
-        ? `Created Bases-compatible note: ${result.path}`
-        : personalNotes ? "Appended to video note." : "Updated video note properties.",
+        ? formatMessage("createdNote",{path:result.path})
+        : personalNotes ? t("appendedNote") : t("propertiesUpdated"),
     );
 
+    if (!open) return;
     const file = this.app.vault.getAbstractFileByPath(result.path);
     if (file instanceof TFile) {
-      await this.app.workspace.getLeaf("tab").openFile(file);
+      try { await openNote(this.app.workspace,file); }
+      catch { new Notice(t("notePath") + result.path + t("tabFailed")); }
     }
   }
 
@@ -1495,7 +1531,7 @@ export class OpenTubeDashboardView extends ItemView {
     try {
       await this.saveBookmark(video,colPath);
     } catch (error) {
-      new Notice("Bookmark save failed. " + (error instanceof Error ? error.message : String(error)));
+      new Notice(t("bookmarkError") + (error instanceof Error ? error.message : String(error)));
     }
   }
 
@@ -1512,7 +1548,7 @@ export class OpenTubeDashboardView extends ItemView {
     new Notice(res.message);
     if (res.status === "duplicate" && res.ref?.endsWith(".md")) {
       const bookmark = this.app.vault.getAbstractFileByPath(res.ref);
-      if (bookmark instanceof TFile) await this.app.workspace.getLeaf("tab").openFile(bookmark);
+      if (bookmark instanceof TFile) await openNote(this.app.workspace,bookmark);
     }
   }
 
@@ -1520,11 +1556,11 @@ export class OpenTubeDashboardView extends ItemView {
     const res = await this.plugin.refreshService.refreshChannel(channelId);
     if (res.ok) {
       new Notice(
-        `Refreshed "${res.channelTitle}": ${res.newVideosCount} new video${res.newVideosCount === 1 ? "" : "s"}.` + historySummary([res]),
+        formatMessage("refreshDone",{channel:res.channelTitle,count:res.newVideosCount}) + historySummary([res]),
       );
     } else {
       new Notice(
-        `Failed to refresh "${res.channelTitle}": ${res.error}${res.fromCacheFallback ? " (showing cached videos)" : ""}`,
+        formatMessage("refreshError",{channel:res.channelTitle,error:res.error ?? ""}) + (res.fromCacheFallback ? t("cached") : ""),
       );
     }
   }
@@ -1532,11 +1568,11 @@ export class OpenTubeDashboardView extends ItemView {
   private async refreshAllChannels(failedOnly = false): Promise<void> {
     const summary = await this.plugin.refreshService.refreshAll({ failedOnly });
     if (summary.totalChannels === 0) {
-      new Notice("No channels to refresh.");
+      new Notice(t("nothingRefresh"));
       return;
     }
     new Notice(
-      `OpenTube refresh complete: ${summary.newVideosTotal} new video${summary.newVideosTotal === 1 ? "" : "s"} (${summary.succeeded}/${summary.totalChannels} succeeded).` + historySummary(summary.results),
+      formatMessage("refreshReport",{count:summary.newVideosTotal,done:summary.succeeded,total:summary.totalChannels}) + historySummary(summary.results),
     );
   }
 }

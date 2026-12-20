@@ -10,9 +10,10 @@ interface Item {
 
 // One explicit user action, two Google requests. Never place the key in URLs or plugin data.
 export async function loadUploads(channel: Channel, count: 30 | 50, key: string, signal: AbortSignal,
-  transport: typeof fetch = fetch, activity?: import("./activity").Activity): Promise<ParsedFeedEntry[]> {
+  transport: Window["fetch"], activity?: import("./activity").Activity): Promise<ParsedFeedEntry[]> {
   if (!key.trim() || !isValidChannelId(channel.id)) throw Error("Check the channel ID and API key.");
   async function get(resource: string, params: Record<string,string>): Promise<Item[]> {
+    if (signal.aborted) throw Error("Import cancelled");
     activity?.record("api");
     const response = await transport("https://www.googleapis.com/youtube/v3/" + resource + "?" + new URLSearchParams(params).toString(), {
       headers: {"X-Goog-Api-Key": key.trim()}, credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", signal,

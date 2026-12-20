@@ -3,7 +3,7 @@ import {
   buildChannelUrl,
   buildFallbackThumbnailUrl,
   buildWatchUrl,
-  isValidChannelId,
+  isValidChannelId, isPlaylist,
   isValidVideoId,
   validateThumbnailUrl,
 } from "../security/urlValidator";
@@ -106,7 +106,20 @@ export function parseYouTubeAtomFeed(
     firstEntryIdx === -1 ? withoutComments : withoutComments.slice(0, firstEntryIdx);
 
   const rawFeedChannelId = extractFirstTagText(headerXml, "yt:channelId")?.trim();
-  const feedChannelId =
+  const playlist = fallbackChannelId && isPlaylist(fallbackChannelId) ? fallbackChannelId : undefined;
+  if (!playlist && fallbackChannelId && (extractFirstTagText(headerXml,"yt:playlistId") ||
+      extractFirstTagText(headerXml,"id")?.trim().startsWith("yt:playlist:"))) {
+    const expected = "UULF" + fallbackChannelId.slice(2);
+    const declared = extractFirstTagText(headerXml,"yt:playlistId")?.trim()
+      ?? extractFirstTagText(headerXml,"id")?.trim().replace(/^yt:playlist:/,"");
+    if (declared !== expected) throw new AtomParseError("Unexpected playlist in channel feed.");
+  }
+  if (playlist) {
+    const declared = extractFirstTagText(headerXml,"yt:playlistId")?.trim()
+      ?? extractFirstTagText(headerXml,"id")?.trim().replace(/^yt:playlist:/,"");
+    if (declared !== playlist) throw new AtomParseError("Feed playlist does not match the subscription.");
+  }
+  const feedChannelId = playlist ? playlist :
     rawFeedChannelId && isValidChannelId(rawFeedChannelId)
       ? rawFeedChannelId
       : fallbackChannelId && isValidChannelId(fallbackChannelId)
@@ -162,7 +175,7 @@ export function parseYouTubeAtomFeed(
         ? rawEntryChannelId
         : feedChannelId;
 
-    if (!channelId || (feedChannelId && channelId !== feedChannelId)) {
+    if (!channelId || !isValidChannelId(channelId) || (!playlist && feedChannelId && channelId !== feedChannelId)) {
       invalidEntriesSkipped += 1;
       continue;
     }

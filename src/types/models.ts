@@ -68,6 +68,7 @@ export interface Channel {
 }
 
 export interface VideoItem {
+  playlistIds?: string[];
   id: VideoId;
   channelId: ChannelId;
   channelTitle: string;
@@ -95,6 +96,7 @@ export interface VideoItem {
 
 export interface OpenTubeSettings extends RateLimitConfig {
   playback: "ask" | "browser" | "embedded" | "duckduckgo";
+  captureKey: "Enter" | "Y" | "off";
   retentionDays: number;
   dualFeed: boolean;
   notifyNew: boolean;
@@ -217,6 +219,7 @@ export interface StoreChangeEvent {
 
 export const DEFAULT_SETTINGS: OpenTubeSettings = {
   playback: "browser",
+  captureKey: "Enter",
   retentionDays: 0,
   dualFeed: true,
   notifyNew: true,

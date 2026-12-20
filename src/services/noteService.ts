@@ -1,10 +1,11 @@
+import { parseMoments } from "./moments";
 import { buildWatchUrl } from "../security/urlValidator";
 import { App, TFile, normalizePath } from "obsidian";
 import { Channel, OpenTubeSettings, VideoItem } from "../types/models";
 import {
   normalizeVaultPath,
   markdownLiteral, checkedPath,
-  sanitizeFilename,
+  sanitizeFilename, sanitizeText,
   toObsidianTag,
   yamlQuote,
 } from "../security/sanitizer";
@@ -22,7 +23,7 @@ export function timestampNote(id: string, input: string, text: string): string {
 export interface VaultFileAdapter {
   process(path: string, transform: (content: string) => string): Promise<void>;
   exists(path: string): Promise<boolean>;
-  read(path: string): Promise<string>;
+  read(path: string, maxBytes?: number): Promise<string>;
   create(path: string, content: string): Promise<void>;
   modify(path: string, content: string): Promise<void>;
   ensureFolder(folderPath: string): Promise<void>;
@@ -113,12 +114,13 @@ export class ObsidianVaultAdapter implements VaultFileAdapter {
     return this.app.vault.getAbstractFileByPath(norm) !== null;
   }
 
-  async read(path: string): Promise<string> {
+  async read(path: string, maxBytes?: number): Promise<string> {
     const norm = normalizePath(normalizeVaultPath(path));
     const file = this.app.vault.getAbstractFileByPath(norm);
     if (!(file instanceof TFile)) {
       throw new Error(`File not found: ${norm}`);
     }
+    if (maxBytes !== undefined && file.stat?.size > maxBytes) throw new Error("File exceeds the read limit.");
     return this.app.vault.read(file);
   }
 
@@ -403,6 +405,42 @@ export function buildOpenTubeBasesYaml(notesFolder: string): string {
 export class NoteService {
   constructor(private readonly vault: VaultFileAdapter) {}
 
+  private directPath(id:string, settings:OpenTubeSettings) {
+    if (id !== id.trim()) throw Error("Invalid video ID.");
+    buildWatchUrl(id);
+    const folder = normalizeVaultPath(settings.notesFolder) || "OpenTube/Videos";
+    return checkedPath(folder + "/YouTube - " + id + ".md", ".md");
+  }
+
+  // A pasted link has no verified channel or publication date. Keep those
+  // properties absent until a subscription supplies real metadata.
+  async saveDirectNote(id:string,title:string,settings:OpenTubeSettings,entry="",rejectDuplicate=false) {
+    const path = this.directPath(id,settings);
+    if (await this.vault.exists(path)) {
+      const append = (existing:string) => {
+        const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(existing)?.[1];
+        const ids = header?.match(/^video_id:.*$/gm);
+        if (ids?.length !== 1 || /^video_id:[ \t]*["']?([\w-]+)["']?[ \t]*$/.exec(ids[0])?.[1] !== id)
+          throw Error("This file doesn’t match the video. No changes were made.");
+        if (rejectDuplicate && entry.trim() && existing.replace(/\r\n/g,"\n").includes(entry.trim()))
+          throw Error("This passage is already in the video note.");
+        return entry.trim() ? existing + "\n\n" + entry.trim() + "\n" : existing;
+      };
+      if (entry.trim()) await this.vault.process(path,append);
+      else append(await this.vault.read(path));
+    } else {
+      const label = sanitizeText(title,300) || "YouTube video " + id;
+      const url = buildWatchUrl(id);
+      await this.vault.ensureFolder(path.slice(0,path.lastIndexOf("/")));
+      await this.vault.create(path,[
+        "---","type: youtube-video","video_id: " + yamlQuote(id),"title: " + yamlQuote(label),
+        "url: " + yamlQuote(url),"tags: [opentube, youtube]","---","",
+        "# " + markdownLiteral(label),"","[Watch on YouTube](" + url + ")","","## Notes","",entry.trim(),""
+      ].join("\n"));
+    }
+    return path;
+  }
+
   resolveNotePath(video: VideoItem, settings: OpenTubeSettings): string {
     if (video.notePath) {
       return checkedPath(video.notePath, ".md");
@@ -412,6 +450,20 @@ export class NoteService {
     const safeTitle = sanitizeFilename(video.title, 75);
     const filename = `${pubDate} - ${safeTitle} (${video.id}).md`;
     return `${folder}/${filename}`;
+  }
+
+  private async videoPath(video:VideoItem, settings:OpenTubeSettings) {
+    const path=checkedPath(this.resolveNotePath(video,settings),".md");
+    if (video.notePath || await this.vault.exists(path)) return path;
+    const direct=this.directPath(video.id,settings);
+    return await this.vault.exists(direct) ? direct : path;
+  }
+
+  async savedMoments(id:string,settings:OpenTubeSettings,video?:VideoItem) {
+    const path=video ? await this.videoPath(video,settings) : this.directPath(id,settings);
+    if (!await this.vault.exists(path)) return [];
+    const note=await this.vault.read(path,2*1024*1024);
+    return parseMoments(note,id);
   }
 
   // Only update the two owned properties in an existing, matching video note.
@@ -441,8 +493,9 @@ export class NoteService {
     collectionPath: string,
     settings: OpenTubeSettings,
     personalNotes = "",
+    rejectDuplicate = false,
   ): Promise<{ path: string; created: boolean }> {
-    const targetPath = checkedPath(this.resolveNotePath(video, settings), ".md");
+    const targetPath = await this.videoPath(video,settings);
     const folder = targetPath.includes("/")
       ? targetPath.slice(0, targetPath.lastIndexOf("/"))
       : "";
@@ -457,13 +510,21 @@ export class NoteService {
     );
 
     if (await this.vault.exists(targetPath)) {
-      await this.vault.process(targetPath, existing => {
+      const merge = (existing:string) => {
         const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(existing)?.[1];
         const id = frontmatter?.match(/^video_id:[ \t]*["']?([a-zA-Z0-9_-]+)["']?[ \t]*\r?$/m)?.[1];
         if (id !== video.id) throw new Error("This note doesn’t match the selected video. No changes were made.");
+        if (rejectDuplicate && personalNotes && existing.replace(/\r\n/g,"\n").includes(personalNotes.trim()))
+          throw new Error("This passage is already in the video note.");
         const updated = mergeNoteFrontmatterPreservingBody(existing, managedLines);
         return personalNotes.trim() ? updated + "\n\n" + personalNotes.trim() + "\n" : updated;
-      });
+      };
+      // Avoid an editor refresh when Open / Sync has nothing to write.
+      if (!personalNotes.trim()) {
+        const before=await this.vault.read(targetPath);
+        if (merge(before)===before) return {path:targetPath,created:false};
+      }
+      await this.vault.process(targetPath,merge);
       return { path: targetPath, created: false };
     }
 
