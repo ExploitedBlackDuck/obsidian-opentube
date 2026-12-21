@@ -48,7 +48,7 @@ describe("URL Validator & Security Allowlist", () => {
     });
   });
 
-  it("supports UULF long-form playlist feed URLs (Shorts exclusion) and rejects non-UULF playlists", () => {
+  it("supports UULF long-form playlist feed URLs (Shorts exclusion) and rejects unsupported playlist identifiers", () => {
     expect(toLongFormUploadsPlaylistId(VALID_CHANNEL_ID)).toBe(
       "UULF_x5XG1OV2P6uZZ5FSM9Ttw",
     );
@@ -58,7 +58,7 @@ describe("URL Validator & Security Allowlist", () => {
     );
     expect(() => validateYouTubeFetchUrl(uulfUrl)).not.toThrow();
 
-    // Non-UULF playlists (UUSH, UU, PL) are rejected per spec §3
+    // Reject Shorts feeds and malformed public IDs
     expect(() =>
       validateYouTubeFetchUrl(
         "https://www.youtube.com/feeds/videos.xml?playlist_id=UUSH_x5XG1OV2P6uZZ5FSM9Ttw",

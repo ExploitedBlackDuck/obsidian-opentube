@@ -12,6 +12,8 @@ for (const count of [30, 50] as const) it(`loads ${count} uploads without overwr
     const url = new URL(String(input));
     expect(url.origin).toBe("https://www.googleapis.com");
     expect(url.href).not.toContain("test-secret");
+    expect(options).toMatchObject({redirect:"error", credentials:"omit", referrerPolicy:"no-referrer"});
+    expect(options?.signal).toBeInstanceOf(AbortSignal);
     expect(options?.headers).toEqual({"X-Goog-Api-Key":"test-secret"});
     if (url.pathname.endsWith("/channels")) return Response.json({items:[{id,contentDetails:{relatedPlaylists:{uploads:"UU1234567890abcdefghij12"}}}]});
     expect(url.searchParams.get("maxResults")).toBe(String(count));
@@ -36,4 +38,20 @@ for (const count of [30, 50] as const) it(`loads ${count} uploads without overwr
   expect(store.getVideo(next.videoId)?.watchStatus).toBe("new");
   await store.updateChannel(id,{excludeShorts:true});
   expect(channel.cachedFeed).toBeUndefined();
+});
+
+it("stops before sending the key a second time if the modal closes",async()=>{
+  const store=new OpenTubeStore(new MemoryStorageAdapter());
+  await store.load();
+  const id="UC1234567890abcdefghij12";
+  const {channel}=await store.addChannel({id,title:"Test"});
+  const abort=new AbortController();
+  let calls=0;
+  const transport:typeof fetch=async()=>{
+    calls++;
+    abort.abort();
+    return Response.json({items:[{id,contentDetails:{relatedPlaylists:{uploads:"UU1234567890abcdefghij12"}}}]});
+  };
+  await expect(loadUploads(channel,30,"test",abort.signal,transport)).rejects.toThrow("cancelled");
+  expect(calls).toBe(1);
 });

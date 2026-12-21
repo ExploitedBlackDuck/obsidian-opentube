@@ -14,8 +14,10 @@ export async function requestUrl(): Promise<never> {
 }
 
 export class Plugin {}
-export class ItemView {}
+export class Scope { register() {} }
+export class ItemView { app = { scope: new Scope() }; }
 export class Modal {}
+export class FuzzySuggestModal extends Modal {}
 export class PluginSettingTab {}
 export class Setting {}
 export class Notice {

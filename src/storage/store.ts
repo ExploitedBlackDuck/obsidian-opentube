@@ -23,7 +23,7 @@ import {
   buildChannelUrl,
   buildFallbackThumbnailUrl,
   buildWatchUrl,
-  isValidChannelId,
+  isValidChannelId, isPlaylist, isSubscription,
   isValidVideoId,
   validateThumbnailUrl,
 } from "../security/urlValidator";
@@ -112,6 +112,7 @@ function sanitizeSettings(raw: unknown): OpenTubeSettings {
 
   return {
     playback: obj.playback === "ask" || obj.playback === "embedded" || obj.playback === "duckduckgo" ? obj.playback : "browser",
+    captureKey: obj.captureKey==="Y" || obj.captureKey==="off" ? obj.captureKey : DEFAULT_SETTINGS.captureKey,
     retentionDays: typeof obj.retentionDays === "number" && [30,90,180,365].includes(obj.retentionDays) ? obj.retentionDays : 0,
     dualFeed: obj.dualFeed !== false,
     notifyNew: obj.notifyNew !== false,
@@ -248,9 +249,9 @@ export function normalizePersistedData(raw: unknown): OpenTubeData {
       if (!rawCh || typeof rawCh !== "object") continue;
       const ch = rawCh as Record<string, unknown>;
       const channelId = typeof ch.id === "string" ? ch.id.trim() : id.trim();
-      if (!isValidChannelId(channelId)) continue;
+      if (!isSubscription(channelId)) continue;
 
-      const excludeShorts = Boolean(ch.excludeShorts);
+      const excludeShorts = !isPlaylist(channelId) && Boolean(ch.excludeShorts);
       const collectionId =
         typeof ch.collectionId === "string" && Object.prototype.hasOwnProperty.call(data.collections, ch.collectionId)
           ? ch.collectionId
@@ -329,6 +330,8 @@ export function normalizePersistedData(raw: unknown): OpenTubeData {
       data.videos[videoId] = {
         id: videoId,
         channelId,
+        playlistIds: Array.isArray(v.playlistIds) ? [...new Set(v.playlistIds.filter((p): p is string =>
+          typeof p === "string" && isPlaylist(p) && !!data.channels[p]))] : undefined,
         channelTitle:
           sanitizeText(
             typeof v.channelTitle === "string"
@@ -628,7 +631,7 @@ export class OpenTubeStore {
 
   async addChannel(params: AddChannelParams): Promise<{ channel: Channel; created: boolean }> {
     const channelId = params.id.trim();
-    if (!isValidChannelId(channelId)) {
+    if (!isSubscription(channelId)) {
       throw new Error(`Invalid YouTube channel ID: ${params.id}`);
     }
 
@@ -652,7 +655,7 @@ export class OpenTubeStore {
       return { channel: existing, created: false };
     }
 
-    const excludeShorts = params.excludeShorts ?? this.data.settings.excludeShortsByDefault;
+    const excludeShorts = !isPlaylist(channelId) && (params.excludeShorts ?? this.data.settings.excludeShortsByDefault);
     const collectionId =
       params.collectionId && this.data.collections[params.collectionId]
         ? params.collectionId
@@ -771,9 +774,15 @@ export class OpenTubeStore {
     if (!this.data.channels[channelId]) return;
     delete this.data.channels[channelId];
     const affectedVideoIds: string[] = [];
-    if (deleteVideos) {
+    if (deleteVideos || isPlaylist(channelId)) {
       for (const [vidId, video] of Object.entries(this.data.videos)) {
-        if (video.channelId === channelId) {
+        const member = video.playlistIds?.includes(channelId);
+        if (member) {
+          video.playlistIds = video.playlistIds?.filter(p => p !== channelId);
+          affectedVideoIds.push(vidId);
+        }
+        if (deleteVideos && (member || video.channelId === channelId) &&
+            !this.data.channels[video.channelId] && !video.playlistIds?.length) {
           delete this.data.videos[vidId];
           affectedVideoIds.push(vidId);
         }
@@ -844,7 +853,8 @@ export class OpenTubeStore {
       if (!existing) {
         const video: VideoItem = {
           id: entry.videoId,
-          channelId: channel.id,
+          channelId: isPlaylist(channelId) ? entry.channelId : channel.id,
+          playlistIds: isPlaylist(channelId) ? [channelId] : undefined,
           channelTitle: entry.channelTitle || channel.title,
           title: entry.title,
           url: buildWatchUrl(entry.videoId),
@@ -866,6 +876,10 @@ export class OpenTubeStore {
       } else {
         // Update mutable metadata only; NEVER reset viewing status or user flags!
         let changed = false;
+        if (isPlaylist(channelId) && !existing.playlistIds?.includes(channelId)) {
+          (existing.playlistIds ??= []).push(channelId);
+          changed = true;
+        }
         if (!existing.durationSeconds && entry.durationSeconds) { existing.durationSeconds = entry.durationSeconds; changed = true; }
         if (!existing.format && entry.format) { existing.format = entry.format; changed = true; }
         const nextTitle = entry.title || existing.title;
@@ -916,9 +930,11 @@ export class OpenTubeStore {
     // Preserve older discovered videos that have dropped off YouTube's ~15-item feed
     let preservedOfflineCount = 0;
     for (const video of Object.values(this.data.videos)) {
-      if (video.channelId === channelId && !latestIds.has(video.id)) {
+      if ((video.channelId === channelId || video.playlistIds?.includes(channelId)) && !latestIds.has(video.id)) {
         preservedOfflineCount += 1;
-        if (video.inLatestFeed) {
+        const stillListed = [video.channelId,...(video.playlistIds ?? [])].some(other =>
+          other !== channelId && this.data.channels[other]?.cachedFeed?.videoIds.includes(video.id));
+        if (video.inLatestFeed && !stillListed) {
           video.inLatestFeed = false;
           affectedVideoIds.push(video.id);
         }
@@ -1000,7 +1016,7 @@ export class OpenTubeStore {
   // ---------- Video Viewing Status & Actions ----------
 
   getVideo(videoId: string): VideoItem | undefined {
-    return this.data.videos[videoId];
+    return Object.prototype.hasOwnProperty.call(this.data.videos,videoId) ? this.data.videos[videoId] : undefined;
   }
 
   async saveSearch(name: string, query: import("../types/models").VideoQuery): Promise<boolean> {
@@ -1151,11 +1167,31 @@ export class OpenTubeStore {
     return video;
   }
 
+  // A bookmark can be a file, a plugin URL or a marker without a path.
+  // Only vault paths participate in file events. Never touch watch or note fields.
+  async reconcileBookmarks(resolve: (ref: string | undefined, id: string) => string | undefined | null): Promise<void> {
+    const changed: string[] = [];
+    for (const video of this.listVideos()) {
+      if (!video.savedToOpenMarks && !video.openMarksRef) continue;
+      const next = resolve(video.openMarksRef, video.id);
+      if (next === null) {
+        delete video.openMarksRef;
+        video.savedToOpenMarks = false;
+      } else if (next !== video.openMarksRef) {
+        video.openMarksRef = next;
+      } else continue;
+      changed.push(video.id);
+    }
+    if (!changed.length) return;
+    await this.scheduleSave();
+    this.emit({kinds:new Set(["videos"]), affectedVideoIds:changed});
+  }
+
   async markSavedToOpenMarks(videoId: string, ref?: string): Promise<VideoItem> {
     const video = this.data.videos[videoId];
     if (!video) throw new Error(`Video not found: ${videoId}`);
     video.savedToOpenMarks = true;
-    if (ref) video.openMarksRef = ref;
+    video.openMarksRef = ref;
     await this.scheduleSave();
     this.emit({
       kinds: new Set<StoreChangeKind>(["videos"]),
@@ -1169,14 +1205,17 @@ export class OpenTubeStore {
    */
   async mergeImportedData(
     incoming: OpenTubeData,
-    options: { overwriteExistingStatus?: boolean; importSettings?: boolean } = {},
+    options: { validatePreview?: () => void; overwriteExistingStatus?: boolean; keepExistingCollections?: boolean; importSettings?: boolean } = {},
   ): Promise<{
     collectionsAdded: number;
     channelsAdded: number;
     videosAdded: number;
     videosSkippedDuplicate: number;
   }> {
+    options.validatePreview?.();
     await this.checkpoint();
+    // The recovery write yields to other views. Recheck before the first mutation.
+    options.validatePreview?.();
     let collectionsAdded = 0;
     let channelsAdded = 0;
     let videosAdded = 0;
@@ -1229,7 +1268,7 @@ export class OpenTubeStore {
 
     // 2. Merge channels (deduplicated by UC... channel ID)
     for (const ch of Object.values(incoming.channels)) {
-      if (!isValidChannelId(ch.id)) continue;
+      if (!isSubscription(ch.id)) continue;
       const mappedCollectionId = ch.collectionId
         ? (collectionIdMap.get(ch.collectionId) ?? null)
         : null;
@@ -1239,7 +1278,7 @@ export class OpenTubeStore {
           collectionId: mappedCollectionId,
         };
         channelsAdded += 1;
-      } else if (!this.data.channels[ch.id].collectionId && mappedCollectionId) {
+      } else if (!options.keepExistingCollections && !this.data.channels[ch.id].collectionId && mappedCollectionId) {
         this.data.channels[ch.id].collectionId = mappedCollectionId;
       }
     }
@@ -1252,6 +1291,7 @@ export class OpenTubeStore {
         this.data.videos[vid.id] = { ...vid };
         videosAdded += 1;
       } else {
+        if (vid.playlistIds) existing.playlistIds = [...new Set([...(existing.playlistIds ?? []), ...vid.playlistIds])];
         videosSkippedDuplicate += 1;
         if (options.overwriteExistingStatus) {
           existing.watchStatus = vid.watchStatus;

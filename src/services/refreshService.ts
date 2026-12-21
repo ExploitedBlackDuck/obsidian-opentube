@@ -3,7 +3,7 @@ import {
   ChannelRefreshResult,
   LibraryRefreshSummary,
 } from "../types/models";
-import { buildChannelFeedUrl } from "../security/urlValidator";
+import { buildChannelFeedUrl, isPlaylist } from "../security/urlValidator";
 import { HttpClient, HttpNetworkError } from "../network/httpClient";
 import { HostRateLimiter } from "../network/rateLimiter";
 import { AtomParseError, parseYouTubeAtomFeed } from "../network/atomFeedParser";
@@ -120,7 +120,7 @@ export class RefreshService {
     const source = channel.feedUrl;
     const result = await this.executeChannelRefresh(channel);
     // Keep the primary feed's cache, errors and new-upload notifications independent.
-    if (!result.ok || !this.store.getSettings().dualFeed || channel.excludeShorts ||
+    if (!result.ok || isPlaylist(channel.id) || !this.store.getSettings().dualFeed || channel.excludeShorts ||
         this.store.getChannel(channel.id)?.feedUrl !== source) return result;
     try {
       const history = await this.checkOtherFeed(channel.id);
@@ -133,6 +133,7 @@ export class RefreshService {
   async checkOtherFeed(id: string): Promise<{added:number; found:number}> {
     const channel = this.store.getChannel(id);
     if (!channel) throw Error("Channel missing");
+    if (isPlaylist(id)) throw Error("Playlists have a single feed");
     const url = buildChannelFeedUrl(id, !channel.excludeShorts);
     this.syncRateLimiterFromSettings();
     const response = await this.rateLimiter.schedule(url, () =>

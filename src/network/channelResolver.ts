@@ -5,7 +5,7 @@ import { parseYouTubeAtomFeed } from "./atomFeedParser";
 import {
   buildChannelFeedUrl,
   buildChannelUrl,
-  isValidChannelId,
+  isValidChannelId, isPlaylist,
   parseChannelInput,
   UrlValidationError,
 } from "../security/urlValidator";
@@ -155,7 +155,7 @@ export class ChannelResolver {
       handle,
       url: buildChannelUrl(channelId),
       feedUrl,
-      excludeShorts: feedUrl.includes("playlist_id=UULF") || excludeShorts,
+      excludeShorts: !isPlaylist(channelId) && (feedUrl.includes("playlist_id=UULF") || excludeShorts),
     };
   }
 }

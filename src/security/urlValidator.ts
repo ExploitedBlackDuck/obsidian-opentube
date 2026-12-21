@@ -44,6 +44,15 @@ export class UrlValidationError extends Error {
   }
 }
 
+// Only standard public user playlists. Never infer a mix, Watch Later or history.
+export function isPlaylist(id: string): boolean {
+  return /^PL(?:[a-zA-Z0-9_-]{32}|[A-Fa-f0-9]{16})$/.test(id);
+}
+
+export function isSubscription(id: string): boolean {
+  return isValidChannelId(id) || isPlaylist(id);
+}
+
 export function isValidChannelId(value: string): boolean {
   return YOUTUBE_CHANNEL_ID_REGEX.test(value.trim());
 }
@@ -120,6 +129,7 @@ export function toLongFormUploadsPlaylistId(channelId: ChannelId): string {
 }
 
 export function buildChannelUrl(channelId: ChannelId): CanonicalUrl {
+  if (isPlaylist(channelId)) return "https://www.youtube.com/playlist?list=" + channelId;
   const id = assertValidChannelId(channelId);
   return `https://www.youtube.com/channel/${id}`;
 }
@@ -128,6 +138,7 @@ export function buildChannelFeedUrl(
   channelId: ChannelId,
   excludeShorts = false,
 ): CanonicalUrl {
+  if (isPlaylist(channelId)) return "https://www.youtube.com/feeds/videos.xml?playlist_id=" + channelId;
   const id = assertValidChannelId(channelId);
   if (excludeShorts) {
     return `https://www.youtube.com/feeds/videos.xml?playlist_id=${toLongFormUploadsPlaylistId(id)}`;
@@ -164,7 +175,7 @@ export function validateYouTubeFetchUrl(rawUrl: string): URL {
     if (channelId && isValidChannelId(channelId)) {
       return parsed;
     }
-    if (playlistId && YOUTUBE_LONGFORM_PLAYLIST_ID_REGEX.test(playlistId)) {
+    if (playlistId && (isPlaylist(playlistId) || YOUTUBE_LONGFORM_PLAYLIST_ID_REGEX.test(playlistId))) {
       return parsed;
     }
     throw new UrlValidationError(
@@ -278,6 +289,12 @@ export function parseChannelInput(rawInput: string): ParsedChannelInput {
     ACCEPTED_INPUT_YOUTUBE_HOSTS,
     "YouTube channel",
   );
+  const key = parsed.pathname === "/feeds/videos.xml" ? "playlist_id" : "list";
+  const ids = parsed.searchParams.getAll(key);
+  if (["/playlist","/watch","/feeds/videos.xml"].includes(parsed.pathname) && ids.length) {
+    if (ids.length !== 1 || parsed.searchParams.has("channel_id")) throw new UrlValidationError("Ambiguous playlist");
+    if (isPlaylist(ids[0])) return {kind:"channel_id",channelId:ids[0],feedUrl:buildChannelFeedUrl(ids[0])};
+  }
   const pathname = parsed.pathname.replace(/\/+$/, "");
 
   if (pathname === "/feeds/videos.xml") {

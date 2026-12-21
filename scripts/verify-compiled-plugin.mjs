@@ -6,9 +6,9 @@ import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
-const demoPluginDir = path.join(rootDir, "demo-vault", ".obsidian", "plugins", "opentube");
-const mainJsPath = path.join(demoPluginDir, "main.js");
-const dataJsonPath = path.join(demoPluginDir, "data.json");
+const bundleDir = process.argv.includes("--mobile") ? path.join(rootDir,"release/mobile/opentube") : rootDir;
+const mainJsPath = path.join(bundleDir, "main.js");
+const dataJsonPath = path.join(rootDir,"demo-vault",".obsidian","plugins","opentube","data.json");
 
 // Verify compiled CJS bundle loads cleanly against a realistic Obsidian runtime shim
 // and exercises real onload(), store loading, demo data integrity, view/command registration,
@@ -22,11 +22,14 @@ const settingTabs = [];
 const intervals = [];
 
 const obsidianMock = {
+  Platform:{isMacOS:false},
+  getLanguage(){return obsidianMock.testLocale ?? "en";},
   Plugin: class {
     constructor(app, manifest) {
       this.app = app;
       this.manifest = manifest;
     }
+    registerEvent() {}
     register(cb) { this.cleanup = cb; }
     registerView(type, creator) {
       registeredViews.push({ type, creator });
@@ -51,12 +54,15 @@ const obsidianMock = {
       this._lastSaved = data;
     }
   },
+  Scope: class { register() {} },
   ItemView: class {
+    app = { scope: {} };
     constructor(leaf) {
       this.leaf = leaf;
       this.containerEl = { children: [{}, {}] };
     }
   },
+  FuzzySuggestModal: class {},
   Modal: class {
     constructor(app) {
       this.app = app;
@@ -80,6 +86,22 @@ const obsidianMock = {
     }
   },
   normalizePath: (p) => p.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/|\/$/g, ""),
+  Menu: class {
+    items = new Map();
+    addItem(build) {
+      const item = {
+        setTitle(title){this.title=title;return this;},
+        setChecked(checked){this.checked=checked;return this;},
+        setIcon(){return this;},
+        onClick(run){this.run=run;return this;}
+      };
+      build(item);
+      this.items.set(item.title,item);
+      return this;
+    }
+    addSeparator(){return this;}
+    showAtPosition(){obsidianMock.menuItems=this.items;}
+  },
   setIcon: () => {},
   requestUrl: async ({ url, headers }) => {
     if (!process.argv.includes("--live")) throw Error("Unexpected network request during offline check");
@@ -109,14 +131,21 @@ globalThis.window = {
 };
 
 const manifest = JSON.parse(
-  fs.readFileSync(path.join(demoPluginDir, "manifest.json"), "utf8"),
+  fs.readFileSync(path.join(bundleDir, "manifest.json"), "utf8"),
 );
 const requireFromHere = Module.createRequire(import.meta.url);
 const PluginClass = requireFromHere(mainJsPath).default ?? requireFromHere(mainJsPath);
 
 const demoVaultRoot = path.join(rootDir, "demo-vault");
+const recoveryFiles = new Map();
 const mockApp = {
   vault: {
+    on: () => ({}),
+    adapter: {
+      stat: async path => recoveryFiles.has(path) ? {mtime:1} : null,
+      write: async (path,value) => {recoveryFiles.set(path,value);},
+      read: async path => recoveryFiles.get(path)
+    },
     getAbstractFileByPath: (rel) => {
       const full = path.join(demoVaultRoot, rel);
       return fs.existsSync(full) ? new obsidianMock.TFile(rel) : null;
@@ -128,6 +157,7 @@ const mockApp = {
     getMarkdownFiles: () => [],
   },
   workspace: {
+    onLayoutReady: callback => callback(),
     getLeavesOfType: () => [],
     getLeaf: () => ({ setViewState: async () => {} }),
     revealLeaf: () => {},
@@ -152,13 +182,19 @@ const summary = {
 };
 
 assert.deepEqual(summary.registeredViews, ["opentube-dashboard-view"]);
-assert.equal(new Set(summary.registeredCommands).size, 8);
+assert.equal(new Set(summary.registeredCommands).size, 10);
+assert.ok(summary.registeredCommands.includes("import-transcript"));
+assert.ok(summary.registeredCommands.includes("search-transcripts"));
 assert.equal(summary.settingTabsCount, 1);
 assert.deepEqual([summary.loadedChannels, summary.loadedCollections, summary.loadedVideos], [4,4,11]);
 assert.equal(data.settings.autoRefreshEnabled, false);
 assert.equal(data.settings.loadRemoteThumbnails, false);
 assert.ok(plugin.store.activity.rows().every(row => row.count === 0));
 await plugin.activateDashboardView();
+if (process.argv.includes("--transcripts")) {
+  const {transcriptSmoke} = await import("./check-transcript-ui.mjs");
+  await transcriptSmoke(obsidianMock,mockApp,registeredCommands,notices,process.argv[process.argv.indexOf("--transcripts")+1],registeredViews[0].creator({}),settingTabs[0]);
+}
 const empty = new PluginClass(mockApp, manifest);
 empty.loadData = async () => null;
 await empty.onload();
@@ -170,8 +206,44 @@ assert.ok(empty.store.activity.rows().every(row => row.count === 0));
 empty.onunload();
 summary.emptyStartup = "passed";
 
+// Exercise both old hosts and the vault-specific device storage API.
+assert.equal(empty.drafts.available, false);
+const device = new Map();
+const localApp = {...mockApp,
+  loadLocalStorage: key => device.get(key) ?? null,
+  saveLocalStorage: (key,value) => value === null ? device.delete(key) : device.set(key,structuredClone(value))
+};
+async function restart() {
+  const instance = new PluginClass(localApp, manifest);
+  instance.loadData = async () => null;
+  await instance.onload();
+  return instance;
+}
+const before = await restart();
+const testId = "abcdefghijk";
+before.drafts.set(testId,"1:23","private test draft");
+assert.equal(device.size,0);
+assert.equal(before.drafts.setRecovery(true),true);
+assert.ok(!JSON.stringify(before.store.getData()).includes("private test draft"));
+before.onunload();
+const after = await restart();
+assert.equal(after.drafts.get(testId).text,"private test draft");
+await after.drafts.save(testId,async entry=>assert.ok(entry.includes("t=83s")));
+after.onunload();
+const saved = await restart();
+assert.equal(saved.drafts.get(testId).text,"");
+assert.equal(saved.drafts.setRecovery(false),true);
+assert.equal(device.size,0);
+saved.onunload();
+summary.draftRestart = "passed";
+
 // Optional live YouTube public Atom feed check when --live is passed
 if (process.argv.includes("--live")) {
+  const playlistId = "PLZHQObOWTQDNU6R1_67000Dx_ZCJB-3pi";
+  const source = await plugin.channelResolver.resolve("https://www.youtube.com/playlist?list="+playlistId,{verifyFeed:false});
+  await plugin.store.addChannel({id:source.channelId,title:source.title});
+  const check = await plugin.refreshService.refreshChannel(playlistId);
+  summary.playlist = {ok:check.ok, title:check.channelTitle, count:check.newVideosCount, error:check.error};
   const liveTestChannelId = "UC_x5XG1OV2P6uZZ5FSM9Ttw"; // Google for Developers (verified public channel)
   // Resolves offline with zero HTTP requests by default, then refreshes once via Atom feed
   const resolved = await plugin.channelResolver.resolve(liveTestChannelId);

@@ -1,0 +1,223 @@
+import { TranscriptError } from "./transcriptError";
+import { buildWatchUrl, canonicalizeYouTubeVideoUrl, isValidVideoId } from "../security/urlValidator";
+import { checkedPath } from "../security/sanitizer";
+import { clock } from "./videoFormat";
+import type { VaultFileAdapter } from "./noteService";
+
+export interface Cue { start: number | null; text: string }
+export interface Transcript { id: string; title: string; cues: Cue[] }
+export const folder = "OpenTube/Transcripts";
+export const maxInput = 2_000_000;
+export const maxMarkdown = 8 * 1024 * 1024;
+const maxCues = 20000;
+export const pageSize = 50;
+
+export function videoId(input: string): string {
+  const value = input.trim();
+  if (isValidVideoId(value)) return value;
+  const url = canonicalizeYouTubeVideoUrl(value);
+  if (!url) throw new TranscriptError("trVideo");
+  return new URL(url).searchParams.get("v")!;
+}
+export function pathFor(id: string): string {
+  if (id !== id.trim()) throw new TranscriptError("trId");
+  buildWatchUrl(id);
+  return folder + "/" + id + ".md";
+}
+export function jump(id: string, start: number | null): string {
+  const url = buildWatchUrl(id);
+  return start === null ? url : url + "&t=" + start + "s";
+}
+
+function clean(raw: string): string {
+  return raw.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, " ").replace(/\s+/gu, " ").trim();
+}
+function seconds(raw: string): number {
+  if (!/^(?:\d{1,4}:[0-5]\d:[0-5]\d|\d{1,5}:[0-5]\d)(?:[.,]\d{1,3})?$/.test(raw))
+    throw new TranscriptError("trTime");
+  return raw.replace(",", ".").split(":").reduce((n, part) => 60*n + Number(part), 0);
+}
+function subtitle(raw: string): string {
+  return clean(raw.replace(/<v(?:\.[^ >]+)* ([^>\n]+)>/gi,"$1: ")
+    .replace(/<\/?(?:c|b|i|u|v|lang|ruby|rt|font)(?:[. ][^>\n]*)?>|<[\d:.]+>/gi,"")
+    .replace(/&(?:lt|gt|amp|nbsp|quot|#39);/g, s => ({
+      "&lt;":"<", "&gt;":">", "&amp;":"&", "&nbsp;":" ", "&quot;":'"', "&#39;":"'"}[s] ?? s)));
+}
+function limit(text: string, max: number) {
+  if (text.length > max || new TextEncoder().encode(text).length > max)
+    throw new TranscriptError("trLarge");
+}
+
+export function parseTranscript(input: string, filename = ""): Cue[] {
+  limit(input, maxInput);
+  if (input.includes("\0")) throw new TranscriptError("trUtf");
+  const raw = input.replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n").trim();
+  const cues: Cue[] = [];
+  function add(start: number | null, text: string) {
+    if (!text) return;
+    if (cues.length >= maxCues) throw new TranscriptError("trLimit");
+    if (text.length > 16000) throw new TranscriptError("trLong");
+    cues.push({start: start === null ? null : Math.floor(start), text});
+  }
+  if (/\.(srt|vtt)$/i.test(filename) || /^WEBVTT\b/.test(raw) || raw.includes("-->")) {
+    const body = raw.replace(/^WEBVTT[^\n]*\n?/,"");
+    for (const block of body.split(/\n[ \t]*\n+/)) {
+      const lines = block.trim().split("\n");
+      if (!lines[0] || /^(NOTE|STYLE|REGION)(\s|$)/.test(lines[0])) continue;
+      const index = lines.findIndex(l => l.includes("-->"));
+      if (index < 0 && /^(Kind|Language|X-TIMESTAMP-MAP)[:=]/i.test(lines[0])) continue;
+      if (index < 0 || index > 1 || lines.slice(index+1).some(l => l.includes("-->")))
+        throw new TranscriptError("trTiming");
+      const match = /^(\S+)\s+-->\s+(\S+)(?:\s+.*)?$/.exec(lines[index].trim());
+      if (!match || seconds(match[2]) <= seconds(match[1])) throw new TranscriptError("trRange");
+      add(seconds(match[1]), subtitle(lines.slice(index+1).join(" ")));
+    }
+  } else {
+    let start: number | null = null;
+    let parts: string[] = [];
+    const flush = () => { add(start, clean(parts.join(" "))); parts = []; };
+    for (const line of raw.split("\n")) {
+      const text = line.trim();
+      const timed = /^\[?(\d{1,5}:\d\d(?::\d\d)?(?:[.,]\d{1,3})?)\]?(?:\s+|$)(.*)$/.exec(text);
+      if (timed) {
+        flush();
+        start = seconds(timed[1]);
+        if (timed[2]) parts.push(timed[2]);
+      } else if (start === null) add(null, clean(text));
+      else if (text) parts.push(text);
+    }
+    flush();
+  }
+  if (!cues.length) throw new TranscriptError("trUnreadable");
+  return cues;
+}
+
+// The caption is text, never vault markup. Escape link, embed, tag and comment delimiters.
+function literal(s: string): string {
+  return clean(s).replace(/[&\\`*_[\]<>!|~$#%^{}]/gu, c => "&#"+c.charCodeAt(0)+";");
+}
+function unliteral(s: string): string {
+  return clean(s.replace(/\\([\\`*_[\]<>!|~$#%^{}])/gu,"$1").replace(/&#(\d{1,3});/g, (_, n: string) => String.fromCharCode(Number(n))));
+}
+export function markdown(doc: Transcript): string {
+  const url = buildWatchUrl(doc.id);
+  if (!doc.cues.length) throw new TranscriptError("trEmpty");
+  const lines = doc.cues.map(c => c.start === null ? "- " + literal(c.text) :
+    "- [" + clock(c.start) + "](" + jump(doc.id,c.start) + ") " + literal(c.text));
+  const md = ["# " + literal(clean(doc.title).slice(0,300) || doc.id), "", "[Source video](" + url + ")", "", ...lines,""].join("\n");
+  limit(md,maxMarkdown);
+  return md;
+}
+
+export function readTranscript(path: string, md: string): Transcript {
+  limit(md,maxMarkdown);
+  const id = path.slice(folder.length + 1,-3);
+  if (pathFor(id) !== path) throw new TranscriptError("trPath");
+  const lines = md.replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n")
+    .replace(/^---\n[\s\S]*?\n---\n(?:\n)*/,"").split("\n");
+  if (lines[0].length > 16000 || !lines[0].startsWith("# ") || lines[2] !== "[Source video](" + buildWatchUrl(id) + ")")
+    throw new TranscriptError("trHeader");
+  const cues: Cue[] = [];
+  for (const line of lines.slice(3)) {
+    if (!line.trim()) continue;
+    if (!line.startsWith("- ") || cues.length >= maxCues) throw new TranscriptError("trRow");
+    const match = /^- \[([\d:]+)\]\(([^)]+)\) (.+)$/.exec(line);
+    const start = match ? seconds(match[1]) : null;
+    // Reconstruct the destination from the file ID and displayed time even after a manual edit.
+    if (match && !/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}&t=\d+s$/.test(match[2]))
+      throw new TranscriptError("trLink");
+    const text = unliteral(match ? match[3] : line.slice(2));
+    if (text) cues.push({start,text});
+  }
+  if (!cues.length) throw new TranscriptError("trEmpty");
+  return {id,title:unliteral(lines[0].slice(2)),cues};
+}
+
+export async function saveTranscript(vault: VaultFileAdapter, doc: Transcript) {
+  const path = pathFor(doc.id);
+  const md = markdown(doc);
+  if (await vault.exists(path)) {
+    if (await vault.read(path,maxMarkdown) === md) return false;
+    throw new TranscriptError("trExists");
+  }
+  await vault.ensureFolder(folder);
+  await vault.create(path,md);
+  return true;
+}
+
+function fold(s: string) { return s.normalize("NFKC").toLowerCase().replace(/\s+/gu," ").trim(); }
+export interface Hit { first: number; last: number }
+export function matches(doc: Transcript, query: string): Hit[] {
+  const needle = fold(query);
+  if (!needle) return [];
+  const starts: number[] = [];
+  let length = 0;
+  const text = doc.cues.map(c => {
+    const part = fold(c.text);
+    starts.push(length);
+    length += part.length+1;
+    return part;
+  }).join(" ");
+  const hits: Hit[] = [];
+  let first = 0, last = 0;
+  for (let i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i+needle.length)) {
+    while (starts[first+1] <= i) first++;
+    last = Math.max(first,last);
+    while (starts[last+1] < i+needle.length) last++;
+    const prev = hits[hits.length-1];
+    if (prev?.first === first) prev.last = last;
+    else hits.push({first,last});
+  }
+  return hits;
+}
+
+export function quote(doc: Transcript, {first,last}: Hit, selection?: {from:number; to:number}): string {
+  const rows = doc.cues.slice(first,last+1);
+  let text = rows.map(c => c.text).join("\n");
+  let start = rows[0].start;
+  if (selection && selection.to > selection.from) {
+    const part = text.slice(selection.from,selection.to);
+    if (!part.trim()) throw new TranscriptError("trSelection");
+    const index = text.slice(0,selection.from + part.search(/\S/)).split("\n").length-1;
+    start = rows[index].start;
+    text = part.trim();
+  }
+  const label = literal(doc.title) + (start === null ? "" : " · " + clock(start));
+  return "> " + literal(text) +
+    "\n>\n> [" + label + "](" + jump(doc.id,start) + ")";
+}
+export async function appendQuote(vault: VaultFileAdapter, path: string, passage: string, expectedHeader?:string) {
+  checkedPath(path,".md");
+  if (path.toLowerCase().startsWith(folder.toLowerCase()+"/")) throw new TranscriptError("trOutside");
+  await vault.process(path, text => {
+    if (expectedHeader && !text.replace(/\r\n/g,"\n").startsWith(expectedHeader)) throw new TranscriptError("trExisting");
+    if (text.replace(/\r\n/g,"\n").includes(passage)) throw new TranscriptError("trDuplicate");
+    return text + (text ? "\n\n" : "") + passage + "\n";
+  });
+}
+
+export interface Result extends Hit { id: string; title: string; cue: Cue; snippet: string }
+export async function searchTranscripts(vault: VaultFileAdapter, query: string, offset = 0,
+  current = () => true, onlyId?: string) {
+  const results: Result[] = [];
+  let total = 0, videos = 0, skipped = 0;
+  const paths = onlyId ? [pathFor(onlyId)] : await vault.listMarkdownFiles(folder);
+  for (const path of paths) {
+    if (!current()) break;
+    if (!/^[A-Za-z0-9_-]{11}\.md$/.test(path.slice(folder.length+1))) continue;
+    let doc: Transcript;
+    try {
+      doc = readTranscript(path,await vault.read(path,maxMarkdown));
+    } catch { skipped++; continue; }
+    const hits = query.trim() ? matches(doc,query) : [{first:0,last:0}];
+    if (!hits.length) continue;
+    videos++;
+    for (const {first,last} of hits) {
+      if (total++ < offset || results.length >= pageSize) continue;
+      const cue = doc.cues[first];
+      const snippet = doc.cues.slice(first,last+1).map(c=>c.text).join(" ");
+      results.push({id:doc.id,title:doc.title,first,last,cue,snippet});
+    }
+  }
+  return {results,total,videos,skipped};
+}

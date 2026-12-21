@@ -1,7 +1,24 @@
+import { t } from "./i18n";
+import { captureLabel } from "./captureShortcut";
 import { reviewCleanup, privacy, setup } from "./tools";
+import { mobileBuild } from "../services/playback";
 import { App, Platform, PluginSettingTab, Setting } from "obsidian";
 import type OpenTubePlugin from "../main";
 import { OpenMarksMode, SortOrder, ViewMode } from "../types/models";
+
+// Plain data and existing Setting methods also work in the pre-1.13 renderer.
+interface AdvancedPage {
+  type: "page";
+  name: string;
+  desc: string;
+  items: Row[];
+}
+
+interface Row {
+  name: string;
+  desc?: string;
+  render: (setting: Setting) => void;
+}
 
 export class OpenTubeSettingTab extends PluginSettingTab {
   constructor(
@@ -11,89 +28,135 @@ export class OpenTubeSettingTab extends PluginSettingTab {
     super(app, plugin);
   }
 
+
+  // Older hosts call display(). Newer hosts render and index the same rows.
   display(): void {
-    const { containerEl } = this;
-    containerEl.empty();
-    containerEl.addClass("opentube-settings");
+    this.containerEl.empty();
+    const render = (parent: HTMLElement, row: Row) => {
+      const setting = new Setting(parent).setName(row.name);
+      if (row.desc) setting.setDesc(row.desc);
+      row.render(setting);
+    };
+    for (const row of this.getSettingDefinitions()) {
+      if ("items" in row) {
+        const details = this.containerEl.createEl("details", {cls:"ot-advanced"});
+        details.createEl("summary", {text:row.name});
+        details.createEl("p", {text:row.desc});
+        for (const item of row.items) render(details, item);
+      } else render(this.containerEl, row);
+    }
+  }
 
-    const settings = this.plugin.store.getSettings();
+  private redraw(tab: Omit<PluginSettingTab, "update"> & {update?: () => void} = this): void {
+    if (typeof tab.update === "function") tab.update();
+    else this.display();
+  }
 
+  getSettingDefinitions(): (Row | AdvancedPage)[] {
+    const basic: Row[] = [];
+    const advanced: Row[] = [];
+    let rows = basic;
+    const row = (name: string, configure: (setting: Setting) => void, desc?: string) => {
+      rows.push({name, desc, render: setting => {
+        this.containerEl.addClass("opentube-settings");
+        configure(setting);
+      }});
+    };
+    // Obsidian can reuse these definitions after the store replaces its settings.
+    const settings = () => this.plugin.store.getSettings();
 
-    new Setting(containerEl).setName("Getting started")
-      .addButton(b => b.setButtonText("Guided setup").onClick(() => setup(this.plugin, () => this.display())))
-      .addButton(b => b.setButtonText("Privacy and activity").onClick(() => privacy(this.plugin, () => this.display())));
-    new Setting(containerEl).setName("Watched video retention")
-      .setDesc("Manual cleanup only. Review archived watched videos before removal. OpenTube keeps three recovery copies in the plugin folder before bulk changes. These may sync with your vault.")
+    row(t("gettingStarted"), setting => setting
+      .addButton(b => b.setButtonText(t("guided")).onClick(() => setup(this.plugin, () => this.redraw())))
+      .addButton(b => b.setButtonText(t("privacy")).onClick(() => privacy(this.plugin, () => this.redraw()))));
+
+    row(t("thumbnails"), setting => setting
+      .addToggle((toggle) =>
+        toggle.setValue(settings().loadRemoteThumbnails).onChange(async (val) => {
+          await this.plugin.store.updateSettings({ loadRemoteThumbnails: val });
+        }),
+      ),
+      t("thumbnailHelp"));
+
+    row(t("defaultPlayback"), setting => setting
       .addDropdown(d => {
-        d.addOption("0","Keep all");
-        for (const days of [30,90,180,365]) d.addOption(String(days),days+" days");
-        d.setValue(String(settings.retentionDays)).onChange(async value => {
-          await this.plugin.store.updateSettings({retentionDays:Number(value)});
-        });
-      }).addButton(b => b.setButtonText("Review cleanup").onClick(() => reviewCleanup(this.plugin)));
-
-    // Privacy & behavior disclosure
-    const noticeBox = containerEl.createDiv({ cls: "opentube-privacy-box" });
-    new Setting(noticeBox).setName("Privacy and network requests").setHeading();
-    const list = noticeBox.createEl("ul");
-    list.createEl("li", {
-      text: "Refresh uses YouTube Atom feeds and channel lookup uses YouTube pages. Optional history imports use Google’s YouTube Data API and a one-time key. Play in Obsidian loads a YouTube embed. No automatic playback.",
-    });
-    list.createEl("li", {
-      text: "Thumbnails: When enabled below, thumbnails are loaded directly from YouTube's image CDN (i.ytimg.com). Disable thumbnail loading for zero image requests.",
-    });
-    list.createEl("li", {
-      text: "Foreground-only refresh: Automatic checks run only while Obsidian is open. Background notifications while Obsidian is closed are not supported.",
-    });
-    list.createEl("li", {
-      text: "Feed history limit: Public YouTube Atom feeds expose only the ~15 most recent uploads. Uploads published in large bursts between refreshes may be missed, though OpenTube preserves all previously discovered videos locally.",
-    });
-    list.createEl("li", {
-      text: "Local viewing status: New, Unwatched, Watching, Watched, and Watch Later statuses are stored locally in Obsidian and do not reflect or sync with YouTube's actual watch history.",
-    });
-
-    new Setting(containerEl).setName("Playback and privacy").setHeading();
-    new Setting(containerEl).setName("Default playback")
-      .setDesc("Titles, thumbnails and Enter follow this choice. For Premium, use a browser signed in to YouTube. Never enter your Google password in OpenTube.")
-      .addDropdown(d => {
-        d.addOption("ask","Ask every time").addOption("browser","Default browser").addOption("embedded","In Obsidian");
-        if (Platform.isMacOS || settings.playback === "duckduckgo") d.addOption("duckduckgo","DuckDuckGo for Mac");
-        d.setValue(settings.playback).onChange(async v => {
+        d.addOption("ask",t("ask")).addOption("browser",t("defaultBrowser")).addOption("embedded",t("inApp"));
+        const mac = Platform.isMacOS && !mobileBuild;
+        if (mac) d.addOption("duckduckgo",t("duckMac"));
+        d.setValue(!mac && settings().playback === "duckduckgo" ? "ask" : settings().playback).onChange(async v => {
           await this.plugin.store.updateSettings({playback:v === "ask" || v === "embedded" || v === "duckduckgo" ? v : "browser"});
         });
-      });
-    containerEl.createEl("p",{text:"The play button always asks where to play. In Obsidian uses a YouTube embed that contacts Google. Premium may not apply. On Mac, choose DuckDuckGo and enable Duck Player in that browser. OpenTube cannot enforce browser settings or guarantee ad-free playback."});
-    new Setting(containerEl).setName("Check both public feeds")
-      .setDesc("Check the long-form feed after regular refreshes. Extra videos are saved as Unwatched. Channels set to exclude Shorts use only the long-form feed.")
-      .addToggle(t => t.setValue(settings.dualFeed).onChange(async dualFeed => {
-        await this.plugin.store.updateSettings({dualFeed});
-      }));
+      }),
+      t("playHelp"));
 
-    // ---------- Refresh & Rate Limiting ----------
-    new Setting(containerEl).setName("Refresh and network limits").setHeading();
-
-    new Setting(containerEl)
-      .setName("Automatic refresh while Obsidian is running")
-      .setDesc("Turn off to stop scheduled checks. Thumbnails and manual actions can still contact YouTube.")
+    row(t("autoRefresh"), setting => setting
       .addToggle((toggle) =>
-        toggle.setValue(settings.autoRefreshEnabled).onChange(async (val) => {
+        toggle.setValue(settings().autoRefreshEnabled).onChange(async (val) => {
           await this.plugin.store.updateSettings({ autoRefreshEnabled: val });
           this.plugin.rescheduleAutoRefresh();
         }),
-      );
+      ),
+      t("autoHelp"));
 
-    new Setting(containerEl).setName("Notify me about new uploads")
-      .setDesc("Show one Obsidian notice after an automatic check finds new videos.")
-      .addToggle(t => t.setValue(settings.notifyNew).onChange(async notifyNew => {
-        await this.plugin.store.updateSettings({notifyNew});
-      }));
-
-    new Setting(containerEl)
-      .setName("Refresh interval (minutes)")
-      .setDesc("How often to check public channel Atom feeds while Obsidian is open (5–1440 minutes).")
+    row(t("notesFolder"), setting => setting
       .addText((text) =>
         text
-          .setValue(String(settings.refreshIntervalMinutes))
+          .setPlaceholder("OpenTube/Videos")
+          .setValue(settings().notesFolder)
+          .onChange(async (val) => {
+            await this.plugin.store.updateSettings({ notesFolder: val.trim() || "OpenTube/Videos" });
+          }),
+      ),
+      t("notesHelp"));
+
+    row(t("shortcut"), setting => setting.addDropdown(dropdown=>{
+      for (const key of ["Enter","Y","off"] as const) dropdown.addOption(key,captureLabel(key));
+      dropdown.setValue(settings().captureKey).onChange(async key=>{
+        if (key==="Enter" || key==="Y" || key==="off") await this.plugin.store.updateSettings({captureKey:key});
+      });
+    }), t("shortcutHelp"));
+
+    row(t("layout"), setting => setting
+      .addDropdown((dd) =>
+        dd
+          .addOption("grid", t("grid"))
+          .addOption("list", t("list"))
+          .setValue(settings().defaultViewMode)
+          .onChange(async (val) => {
+            await this.plugin.store.updateSettings({
+              defaultViewMode: val as ViewMode,
+            });
+          }),
+      ));
+
+    rows = advanced;
+
+    row(t("playPrivacy"), setting => setting.setHeading());
+
+    row(t("networkPrivacy"), setting => setting
+      .setClass("opentube-privacy-box"),
+      t("networkHelp"));
+
+    row(t("playOptions"), setting => setting.setClass("ot-playback-info"),
+      t("optionsHelp"));
+
+    row(t("networkLimits"), setting => setting.setHeading());
+
+    row(t("bothFeeds"), setting => setting
+      .addToggle(t => t.setValue(settings().dualFeed).onChange(async dualFeed => {
+        await this.plugin.store.updateSettings({dualFeed});
+      })),
+      t("bothHelp"));
+
+    row(t("notify"), setting => setting
+      .addToggle(t => t.setValue(settings().notifyNew).onChange(async notifyNew => {
+        await this.plugin.store.updateSettings({notifyNew});
+      })),
+      t("notifyHelp"));
+
+    row(t("interval"), setting => setting
+      .addText((text) =>
+        text
+          .setValue(String(settings().refreshIntervalMinutes))
           .onChange(async (val) => {
             const parsed = Number.parseInt(val, 10);
             if (Number.isFinite(parsed) && parsed >= 5) {
@@ -101,37 +164,31 @@ export class OpenTubeSettingTab extends PluginSettingTab {
               this.plugin.rescheduleAutoRefresh();
             }
           }),
-      );
+      ),
+      t("intervalHelp"));
 
-    new Setting(containerEl)
-      .setName("Refresh on Obsidian startup")
-      .setDesc("Automatically check for new uploads shortly after Obsidian loads.")
+    row(t("startup"), setting => setting
       .addToggle((toggle) =>
-        toggle.setValue(settings.refreshOnStartup).onChange(async (val) => {
+        toggle.setValue(settings().refreshOnStartup).onChange(async (val) => {
           await this.plugin.store.updateSettings({ refreshOnStartup: val });
         }),
-      );
+      ),
+      t("startupHelp"));
 
-    new Setting(containerEl)
-      .setName("Max concurrent feed requests")
-      .setDesc("Bounded concurrency cap (1–6) to protect network resources and avoid rate limits.")
-      .addSlider((slider) =>
-        slider
-          .setLimits(1, 6, 1)
-          .setValue(settings.maxConcurrentRequests)
-          .setDynamicTooltip()
-          .onChange(async (val) => {
-            await this.plugin.store.updateSettings({ maxConcurrentRequests: val });
-            this.plugin.refreshService.syncRateLimiterFromSettings();
-          }),
-      );
+    row(t("requestCap"), setting => setting
+      .addDropdown(d => {
+        for (let n = 1; n <= 6; n++) d.addOption(String(n), String(n));
+        d.setValue(String(settings().maxConcurrentRequests)).onChange(async value => {
+          await this.plugin.store.updateSettings({maxConcurrentRequests: Number(value)});
+          this.plugin.refreshService.syncRateLimiterFromSettings();
+        });
+      }),
+      t("capHelp"));
 
-    new Setting(containerEl)
-      .setName("Per-host minimum request spacing (ms)")
-      .setDesc("Minimum delay between consecutive requests to the same host (100–10,000 ms).")
+    row(t("spacing"), setting => setting
       .addText((text) =>
         text
-          .setValue(String(settings.minHostRequestIntervalMs))
+          .setValue(String(settings().minHostRequestIntervalMs))
           .onChange(async (val) => {
             const parsed = Number.parseInt(val, 10);
             if (Number.isFinite(parsed) && parsed >= 100) {
@@ -141,81 +198,62 @@ export class OpenTubeSettingTab extends PluginSettingTab {
               this.plugin.refreshService.syncRateLimiterFromSettings();
             }
           }),
-      );
+      ),
+      t("spacingHelp"));
 
-    // ---------- Display & Privacy ----------
-    new Setting(containerEl).setName("Display and privacy").setHeading();
+    row(t("displayPrivacy"), setting => setting.setHeading());
 
-    new Setting(containerEl)
-      .setName("Load remote thumbnails (i.ytimg.com)")
-      .setDesc("Displays video thumbnails from YouTube's image CDN. Disable to render local placeholders only.")
-      .addToggle((toggle) =>
-        toggle.setValue(settings.loadRemoteThumbnails).onChange(async (val) => {
-          await this.plugin.store.updateSettings({ loadRemoteThumbnails: val });
-        }),
-      );
-
-    new Setting(containerEl)
-      .setName("Default layout mode")
+    row(t("sortOrder"), setting => setting
       .addDropdown((dd) =>
         dd
-          .addOption("grid", "Thumbnail Grid")
-          .addOption("list", "Compact List")
-          .setValue(settings.defaultViewMode)
-          .onChange(async (val) => {
-            await this.plugin.store.updateSettings({
-              defaultViewMode: val as ViewMode,
-            });
-          }),
-      );
-
-    new Setting(containerEl)
-      .setName("Default sort order")
-      .addDropdown((dd) =>
-        dd
-          .addOption("newest", "Newest first")
-          .addOption("oldest", "Oldest first")
-          .addOption("channel", "Channel name")
-          .addOption("title", "Video title")
-          .setValue(settings.defaultSortOrder)
+          .addOption("newest", t("newFirst"))
+          .addOption("oldest", t("oldFirst"))
+          .addOption("channel", t("channelName"))
+          .addOption("title", t("videoTitle"))
+          .setValue(settings().defaultSortOrder)
           .onChange(async (val) => {
             await this.plugin.store.updateSettings({
               defaultSortOrder: val as SortOrder,
             });
           }),
-      );
+      ));
 
-    new Setting(containerEl)
-      .setName("Exclude YouTube Shorts by default")
-      .setDesc("Uses UULF long-form playlist feeds for newly added channels.")
+    row(t("excludeShorts"), setting => setting
       .addToggle((toggle) =>
-        toggle.setValue(settings.excludeShortsByDefault).onChange(async (val) => {
+        toggle.setValue(settings().excludeShortsByDefault).onChange(async (val) => {
           await this.plugin.store.updateSettings({ excludeShortsByDefault: val });
         }),
-      );
+      ),
+      t("excludeHelp"));
 
-    // ---------- Obsidian Notes & Bases ----------
-    new Setting(containerEl).setName("Notes and Bases").setHeading();
+    row(t("notesBases"), setting => setting.setHeading());
 
-    new Setting(containerEl)
-      .setName("Video notes folder")
-      .setDesc("Vault folder where OpenTube creates Bases-compatible video notes.")
-      .addText((text) =>
-        text
-          .setPlaceholder("OpenTube/Videos")
-          .setValue(settings.notesFolder)
-          .onChange(async (val) => {
-            await this.plugin.store.updateSettings({ notesFolder: val.trim() || "OpenTube/Videos" });
-          }),
-      );
+    const drafts=this.plugin.drafts;
+    if (drafts?.available) row(t("recovery"), setting => setting
+      .addButton(button=>{
+        const render=()=>button.setButtonText(drafts.enabled ? t("recoveryOff") : t("recoveryOn"));
+        render();
+        button.onClick(()=>{
+          drafts.setRecovery(!drafts.enabled);
+          render();
+        });
+      }), t("recoveryInfo"));
 
-    new Setting(containerEl)
-      .setName("Obsidian Bases file path")
-      .setDesc("Path to the generated .base file for querying video notes in Obsidian Bases.")
+    row(t("retention"), setting => setting
+      .addDropdown(d => {
+        d.addOption("0",t("keepAll"));
+        for (const days of [30,90,180,365]) d.addOption(String(days),days+t("days"));
+        d.setValue(String(settings().retentionDays)).onChange(async value => {
+          await this.plugin.store.updateSettings({retentionDays:Number(value)});
+        });
+      }).addButton(b => b.setButtonText(t("cleanup")).onClick(() => reviewCleanup(this.plugin))),
+      t("retentionHelp"));
+
+    row(t("basePath"), setting => setting
       .addText((text) =>
         text
           .setPlaceholder("OpenTube/OpenTube Videos.base")
-          .setValue(settings.basesFilePath)
+          .setValue(settings().basesFilePath)
           .onChange(async (val) => {
             await this.plugin.store.updateSettings({
               basesFilePath: val.trim() || "OpenTube/OpenTube Videos.base",
@@ -223,72 +261,69 @@ export class OpenTubeSettingTab extends PluginSettingTab {
           }),
       )
       .addButton((btn) =>
-        btn.setButtonText("Generate .base").onClick(async () => {
+        btn.setButtonText(t("generateBase")).onClick(async () => {
           await this.plugin.ensureVideoBase();
         }),
-      );
+      ),
+      t("baseHelp"));
 
-    new Setting(containerEl)
-      .setName("Include sanitized video description in new notes")
+    row(t("includeDescription"), setting => setting
       .addToggle((toggle) =>
-        toggle.setValue(settings.includeDescriptionInNote).onChange(async (val) => {
+        toggle.setValue(settings().includeDescriptionInNote).onChange(async (val) => {
           await this.plugin.store.updateSettings({ includeDescriptionInNote: val });
         }),
-      );
+      ));
 
-    // ---------- OpenMarks Integration ----------
-    new Setting(containerEl).setName("OpenMarks integration").setHeading();
+    row(t("openMarks"), setting => setting.setHeading());
 
-    new Setting(containerEl)
-      .setName("Enable OpenMarks saving")
-      .setDesc("Allow saving video links into OpenMarks with canonical YouTube URL duplicate prevention.")
+    row(t("enableMarks"), setting => setting
       .addToggle((toggle) =>
-        toggle.setValue(settings.openMarksEnabled).onChange(async (val) => {
+        toggle.setValue(settings().openMarksEnabled).onChange(async (val) => {
           await this.plugin.store.updateSettings({ openMarksEnabled: val });
         }),
-      );
+      ),
+      t("marksHelp"));
 
-    new Setting(containerEl)
-      .setName("OpenMarks storage mode")
-      .setDesc("Auto uses a compatible OpenMarks plugin when available. Otherwise it creates a standalone Markdown note in the folder below. OpenMarks may fetch favicons according to its own settings.")
+    row(t("marksMode"), setting => setting
       .addDropdown((dd) =>
         dd
-          .addOption("auto", "Auto (Plugin API or Folder)")
-          .addOption("plugin-api", "OpenMarks plugin only")
-          .addOption("markdown-folder", "Markdown Folder")
-          .setValue(settings.openMarksMode)
+          .addOption("auto", t("marksAuto"))
+          .addOption("plugin-api", t("marksPlugin"))
+          .addOption("markdown-folder", t("marksFolderMode"))
+          .setValue(settings().openMarksMode)
           .onChange(async (val) => {
             await this.plugin.store.updateSettings({
               openMarksMode: val as OpenMarksMode,
             });
           }),
-      );
+      ),
+      t("marksModeHelp"));
 
-    new Setting(containerEl)
-      .setName("OpenMarks folder")
-      .setDesc("Vault folder used when saving or checking duplicate bookmark notes.")
+    row(t("marksFolder"), setting => setting
       .addText((text) =>
         text
           .setPlaceholder("OpenMarks")
-          .setValue(settings.openMarksFolder)
+          .setValue(settings().openMarksFolder)
           .onChange(async (val) => {
             await this.plugin.store.updateSettings({
               openMarksFolder: val.trim() || "OpenMarks",
             });
           }),
-      );
+      ),
+      t("marksFolderHelp"));
 
-    new Setting(containerEl)
-      .setName("OpenMarks tag")
+    row(t("marksTag"), setting => setting
       .addText((text) =>
         text
           .setPlaceholder("openmarks")
-          .setValue(settings.openMarksTag)
+          .setValue(settings().openMarksTag)
           .onChange(async (val) => {
             await this.plugin.store.updateSettings({
               openMarksTag: val.trim() || "openmarks",
             });
           }),
-      );
+      ));
+
+    return [...basic, {type:"page", name:t("advancedSettings"), desc:t("advancedHelp"), items:advanced}];
   }
 }

@@ -80,10 +80,11 @@ it("limits the embed URL and permissions, then clears the frame before browser f
     open: fn(),
     close(this: Modal) { this.onClose(); },
     contentEl: {
+      createDiv(){return this;},
       empty() { frames.length = 0; },
       createEl(tag: string, options: {attr: Record<string,string>, text: string}) {
         if (tag === "iframe") frames.push(options.attr);
-        return {addEventListener(event: string, handler: () => void) {
+        return {ownerDocument:{defaultView:null},addEventListener(event: string, handler: () => void) {
           if (event === "click") buttons.set(options.text, handler);
         }};
       },
@@ -91,14 +92,14 @@ it("limits the embed URL and permissions, then clears the frame before browser f
   };
   Object.assign(Modal.prototype, dialog);
   try {
-    const store = {getSettings: () => ({playback:"embedded"}), activity:{record}, recordVideoOpened};
+    const store = {getVideo: () => video, getSettings: () => ({playback:"embedded"}), activity:{record}, recordVideoOpened};
     const view = new OpenTubeDashboardView({} as WorkspaceLeaf,
       {store,refreshService:{getRuntimeState:()=>({})}} as unknown as OpenTubePlugin);
     Object.assign(view, {openVideoOnYouTube});
     const video = {id:"dSysVid0001",title:"Demo"};
     (view as unknown as {playEmbedded(v:typeof video):void}).playEmbedded(video);
     expect(frames).toEqual([{
-      src:"https://www.youtube-nocookie.com/embed/dSysVid0001", title:"Demo",
+      src:"https://www.youtube-nocookie.com/embed/dSysVid0001?enablejsapi=1", title:"Demo",
       allow:"encrypted-media; picture-in-picture; fullscreen",
       referrerpolicy:"strict-origin-when-cross-origin", allowfullscreen:"",
     }]);
@@ -110,5 +111,18 @@ it("limits the embed URL and permissions, then clears the frame before browser f
     expect(openVideoOnYouTube).toHaveBeenCalledWith(video);
   } finally {
     for (const key of Object.keys(dialog)) Reflect.deleteProperty(Modal.prototype,key);
+  }
+});
+
+it("defaults to Shift Enter and remembers the capture choice across restarts",async()=>{
+  const adapter=new MemoryStorageAdapter();
+  const store=new OpenTubeStore(adapter);
+  await store.load();
+  expect(store.getSettings().captureKey).toBe("Enter");
+  for (const key of ["Y","off","unknown"] as const) {
+    await store.updateSettings({captureKey:key as ReturnType<typeof store.getSettings>["captureKey"]});
+    const restarted=new OpenTubeStore(adapter);
+    await restarted.load();
+    expect(restarted.getSettings().captureKey).toBe(key==="unknown" ? "Enter" : key);
   }
 });

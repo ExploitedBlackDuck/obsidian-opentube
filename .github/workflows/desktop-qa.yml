@@ -1,0 +1,65 @@
+name: Desktop release checks
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["qa/opentube-2.4.0"]
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: ${{ matrix.os }} / Obsidian ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022]
+        target: ["1.7.4", latest]
+    env:
+      DESKTOP_TEST: ${{ matrix.target == '1.7.4' && 'test:e2e:public' || 'test:e2e' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build and check the candidate
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+          npm run typecheck:e2e
+          node scripts/check-release.mjs
+          npm test
+      - name: Test large Takeout restore and repeat import
+        run: node --import tsx --import ./tests/setup.mjs --test tests/scale/takeout.test.ts
+      - name: Check minimum API declarations on Linux
+        if: runner.os == 'Linux' && matrix.target == '1.7.4'
+        shell: bash
+        run: |
+          api_dir=$(mktemp -d)
+          api_version=$(node -p 'require("./manifest.json").minAppVersion')
+          [[ "$api_version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          npm pack "obsidian@$api_version" --ignore-scripts --pack-destination "$api_dir"
+          tar -xzf "$api_dir/obsidian-$api_version.tgz" -C "$api_dir" package/package.json package/obsidian.d.ts
+          node scripts/check-release.mjs --minimum-api "$api_dir/package"
+      - name: Prepare the fictional vault
+        run: node scripts/setup-demo-vault.mjs
+      - name: Check compiled startup and draft recovery offline
+        run: node scripts/verify-compiled-plugin.mjs
+      - name: Test Obsidian on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libfuse2 libasound2 libnss3 libgtk-3-0
+          xvfb-run -a -s "-screen 0 1600x1000x24" npm run "$DESKTOP_TEST"
+      - name: Test Obsidian on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: npm run $env:DESKTOP_TEST
