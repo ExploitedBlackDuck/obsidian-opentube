@@ -1,6 +1,6 @@
-# OpenTube 2.4.0 desktop release candidate
+# OpenTube 2.4.0 desktop walkthrough
 
-Feature development is frozen for this local candidate. The published desktop release is 2.0.1. Don't install the preview over a production vault. Previous releases won't understand playlist subscriptions. Use a disposable vault with sync off.
+[Back up before updating](GUIDE.md#update-or-remove-opentube). Older releases can’t read playlist subscriptions. Use a disposable vault with sync off for experimental imports.
 
 ## PocketTube import (experimental)
 
@@ -12,7 +12,7 @@ Try this in a disposable vault. The importer has been tested with synthetic back
 4. Choose **Import PocketTube groups** to confirm. Closing the dialog before confirmation cancels the preview. A successful import adds local records. It doesn't sync future changes with PocketTube.
 5. Refresh to replace channel IDs with titles and load videos. Manual and scheduled refreshes contact YouTube. Turn off automatic refresh before importing if you want to stay offline.
 
-The preview accepts up to 8 MB, 500 groups, 32 levels and 50,000 channel references. It reads group names, nesting and YouTube channel IDs. It skips invalid references and ignores extension preferences. It rejects circular or ambiguous group structures. The import doesn't require a Google account or API key.
+The importer accepts up to 8 MB, 500 groups, 32 levels and 50,000 channel references. It reads group names, nesting and YouTube channel IDs. It skips invalid references and ignores extension preferences. It rejects circular or ambiguous group structures. The import doesn't require a Google account or API key.
 
 ## German preview
 
@@ -94,7 +94,7 @@ If a save was interrupted, check your Markdown note. Clear both fields if the en
 
 If the player reports a different video, automatic time capture stops until it reports the original video again.
 
-The privacy-enhanced iframe can send requests to Google. The preview listens for time messages from that frame only. This is an experimental interface. If no recent time arrives, enter it manually. External players don't expose their clock here. No Google account or key is necessary for these steps.
+The privacy-enhanced iframe can send requests to Google. OpenTube listens for time messages from that frame only. This is an experimental interface. If no recent time arrives, enter it manually. External players don't expose their clock here. No Google account or key is necessary for these steps.
 
 ## Find a passage again
 
@@ -104,17 +104,4 @@ The privacy-enhanced iframe can send requests to Google. The preview listens for
 
 For a research reference, enter an existing key such as smith2026. Choose **Insert [@key]** for Pandoc or **Insert @key** for a bare key. Add your time separately and save the note. These follow [ZotFlow citation formats](https://zotflow.peterduan.dev/citation-guide). No library lookup, verification or Zotero record creation is performed.
 
-## Test builds
-
-Build with npm ci, npm run build and npm run build:mobile. The desktop build retains the optional Mac DuckDuckGo launcher. The separate mobile preview excludes the Node launcher and uses the browser or an explicit playback choice. The mobile build fails if it detects unexpected runtime imports.
-
-Use only one build per disposable vault. With the vault closed, extract the opentube folder under .obsidian/plugins, then reopen and enable it. For mobile testing use the mobile archive only. Switch back by removing the disposable vault from your test workflow. No changes to the public release are needed.
-
-## Before release
-
-- Verify successful installation and keyboard navigation in a new Mac vault. Check focus after closing a modal and confirm drafts survive a failed save.
-- Compare captured times with actual playback before and after a seek, pause and reload. Test unavailable embeds. Check existing notes after restart.
-- Check multi-author public playlists, repeated refresh and mixed subscriptions against YouTube. Test offline behavior and removal with existing watch flags.
-- Test a real citation key with ZotFlow. Check timed and untimed transcripts using non-English text. Test contrast, large fonts and narrow layouts.
-- Repeat on Windows and Linux. Test iPadOS and Android on hardware including the soft keyboard, external handoff and foreground resume. Use synthetic data for sync checks.
-- Report the build, device, expected behavior and actual result. Don't send personal notes, transcripts, credentials or private links.
+[Keyboard shortcuts](GUIDE.md#keyboard-shortcuts) · [Known limitations](GUIDE.md#known-limitations) · [Backups and recovery](GUIDE.md#choose-a-backup)

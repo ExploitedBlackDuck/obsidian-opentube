@@ -39,7 +39,7 @@ node scripts/check-release.mjs --minimum-api "$api_dir/package"
 
 ## Release status
 
-Feature development is frozen. The candidate includes the 2.3.2 Lab feature set through edc2879. Limit changes to defects, security, tests, packaging and documentation. The public version stays at 2.0.1 pending approval. See [test results](TEST_REPORT.md) for verification and outstanding checks.
+Feature development is frozen. The candidate includes the 2.3.2 Lab feature set through edc2879. Limit changes to defects, security, tests, packaging and documentation. The prior public release is 2.0.1. Keep its assets available for recovery. See [test results](TEST_REPORT.md) for verification and outstanding checks.
 
 Extract the source ZIP into a fresh folder. From that folder, run the build and tests, then run `node scripts/verify-compiled-plugin.mjs` against the packaged fictional vault. Compare the rebuilt main.js byte for byte with the release asset. Check all three installed files against the release directory. Keep live vault data out of the archives.
 
@@ -56,6 +56,23 @@ node --import tsx --import ./tests/setup.mjs --test tests/scale/takeout.test.ts
 Use a fresh source extraction with the fictional demo vault. Run the full npm audit against the shipped lockfile before installing optional lint tools. Record the full audit separately from the production-only result. A failed request leaves the check open.
 
 ### Desktop tests on Windows and Linux
+
+The [desktop workflow](https://github.com/ExploitedBlackDuck/obsidian-opentube/blob/3597fa7b58310f9911bbb16f1838a9d1cb675e8c/.github/workflows/desktop-qa.yml) runs on a push to the dedicated `qa/opentube-2.4.0` branch. This exposes the source and logs publicly. Use only reviewed code and fictional test data. The workflow has read-only repository permissions and no release step.
+
+From a Mac with the GitHub CLI, verify that the workflow is testing the intended commit. Wait for all four jobs and inspect the exact Obsidian versions in the logs.
+
+```sh
+git fetch origin qa/opentube-2.4.0
+git diff --name-status FETCH_HEAD HEAD
+git diff --exit-code FETCH_HEAD HEAD -- . ':(exclude)docs/**' ':(exclude)README.md' ':(exclude)tests/scale/capacity.ts'
+run=$(gh run list --branch qa/opentube-2.4.0 --commit "$(git rev-parse FETCH_HEAD)" --limit 1 --json databaseId --jq '.[0].databaseId')
+gh run watch "$run" --exit-status
+gh run view "$run" --log | grep -E 'Desktop QA|passing|failing'
+```
+
+Review every difference. The exclusions above cover documentation and the standalone offline capacity probe. The hosted suite doesn’t run that probe. Stop if any other files differ and repeat the relevant checks.
+
+A green run covers a fictional library and a synthetic CSV on hosted Windows Server and Ubuntu systems. Ask Windows 11 and Linux desktop users to verify the native file chooser and actual playback separately.
 
 Use a clean checkout or an extracted source archive. Run `npm ci` and `npm run build` first. The setup script writes test data into `demo-vault`, so only use it in a disposable copy.
 
@@ -79,17 +96,34 @@ npm ls --depth=0 eslint @eslint/js globals typescript-eslint eslint-plugin-obsid
 npm run lint:obsidian
 ```
 
+## Check the publication branch
+
+Use a branch based on the current public main commit. The development checkout has separate history. Never force-push it onto main. Fetch main again before publication and verify ancestry, then compare the proposed tree against the reviewed candidate. Stop if either check fails.
+
+~~~sh
+git fetch origin main &&
+git merge-base --is-ancestor FETCH_HEAD publish/2.4.0 &&
+git diff --exit-code release/2.4.0 publish/2.4.0 --
+~~~
+
 ## Before public release
 
-1. Run the desktop suite on a compatible host. Automated Mac launches aborted during registration. Avoid retry loops. Verify 1.7.2 and the latest desktop release separately.
+1. Windows Server 2022 and Ubuntu 22.04 passed the desktop suite on 1.7.4 and 1.15.1. Repeat the matrix after code changes. The 1.7.2 runtime still needs an eligible host. Keep Mac verification manual while automated startup fails.
 2. Mac checks passed for the welcome screen, direct 2.0.1 upgrade, network defaults, repeated public channel refreshes and vault restart. The full app restarted without a new diagnostic report. Mac embedded playback and forward and backward timestamp capture passed on 2.4.0. Duck Player results are historical. Collect optional Premium and device results using [the tester guide](COMMUNITY_TESTING.md).
 3. The Mac UI passed JSON export, empty restore, local status preservation, singular conflict wording and explicit overwrite. Copy Markdown notes independently.
 4. OpenTube 2.4.0 and OpenMarks 0.2.15 passed live save and duplicate checks on macOS. Repeat save, reopen and duplicate checks if either plugin changes. Mobile is outside the scope of this desktop release.
 5. The optional adapter uses internal OpenMarks storage methods. Recheck compatibility on upgrades. Strict Obsidian lint passed for this candidate. Repeat after code changes. The local metadata check doesn't establish directory eligibility or name availability.
-6. Keep the existing directory ID and repository. Publish only with authorization. Use tag 2.4.0 and attach main.js, manifest.json and styles.css individually. Check the existing listing for release detection and review feedback.
+6. Review candidate labels and installation instructions against the version being published. Keep the community update announcement on hold until the update is visible.
+7. Keep the existing directory ID and repository. Publish only with authorization. Use tag 2.4.0 and attach main.js, manifest.json and styles.css individually. Check the existing listing for release detection and review feedback.
 
 [Obsidian submission guide](https://docs.obsidian.md/Plugins/Releasing/Submit%20your%20plugin) · [Manifest](https://docs.obsidian.md/Reference/Manifest)
 
+
+## Community announcement
+
+When copying the notes into a GitHub release, replace relative file and image links with full URLs for the published tag. Check the rendered announcement and open the guide and player image before sharing it.
+
+Include the [community thank-you](RELEASE_NOTES_2.4.0.md) in the GitHub release notes. After verifying that Community plugins offers 2.4.0, thank everyone who tested or commented in r/ObsidianMD in the release announcement. Mention timestamp capture, existing note tabs and the Takeout fix. Link to the illustrated guide and invite follow-up reports without requesting private exports.
 
 ## Directory submission
 

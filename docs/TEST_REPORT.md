@@ -1,12 +1,12 @@
 # OpenTube 2.4.0 desktop candidate
 
-December 20, 2026. Feature freeze at edc2879. This candidate is local and unpublished. Keep 2.0.1 available until release approval.
+December 20, 2026. Feature freeze at edc2879. The public release was 2.0.1 at the time of testing.
 
 ## Takeout CSV regression
 
 A Windows 11 user running Obsidian 1.15.1 reported 1,465 rejected rows. Synthetic HTTP channel links reproduced the counts before the fix. The reporter confirmed that every channel URL in the original Takeout CSV began with HTTP. The private file was never collected. A preview with the corrected build on Windows is still needed to verify the actual rows.
 
-On macOS with Obsidian 1.15.1, Choose File and Preview import in OT240 Upgrade showed 1,465 new, zero duplicate and zero invalid rows. The UTF-8 fixture used a BOM, CRLF and quoted titles with commas. Closing the preview left data.json byte-for-byte unchanged. Automated tests imported all rows, reloaded storage and identified 1,465 duplicates. Windows confirmation remains open.
+On macOS with Obsidian 1.15.1, Choose File and Preview import in OT240 Upgrade showed 1,465 new, zero duplicate and zero invalid rows. The UTF-8 fixture used a BOM, CRLF and quoted titles with commas. Closing the preview left data.json byte-for-byte unchanged. Automated tests imported all rows, reloaded storage and identified 1,465 duplicates. The automated Windows Server preview passed. Confirmation with the reporter's Windows 11 export remains open.
 
 ### Additional Mac checks on the c0a2c81 plugin build
 
@@ -119,7 +119,7 @@ On Obsidian 1.15.1, we saved a JSON backup through the Mac save dialog and selec
 
 Changing one Watch Later flag produced “1 status conflict”. Enabling overwrite cleared the preview and required another preview. The merge added zero videos and restored the exact saved data file. This checks library metadata. Markdown files need a separate backup.
 
-We added Dave’s Garage without an API key. The feed contained 15 entries. The dashboard and disk showed 17 saved videos for this channel. Two channel refreshes added no duplicates. After closing and reopening the vault, the third refresh succeeded. All 28 video IDs, five channel IDs, four collection IDs, viewing flags, note paths and channel assignments survived. Counts describe this test only.
+We added a public channel without an API key. The feed contained 15 entries. The dashboard and disk showed 17 saved videos for this channel. Two channel refreshes added no duplicates. After closing and reopening the vault, the third refresh succeeded. All 28 video IDs, five channel IDs, four collection IDs, viewing flags, note paths and channel assignments survived. Counts describe this test only.
 
 The app log and new process lock confirmed a subsequent full restart. Both test vaults were registered as open with the OpenTube dashboard saved. No new Obsidian crash report appeared during these checks.
 
@@ -135,7 +135,7 @@ The main settings page showed seven rows and an Advanced settings entry. We open
 
 ### Populated library thumbnail check
 
-In the restored Mac test vault, remote thumbnails were off. Enabling them displayed both reported Dave’s Garage images. After reload the dashboard showed the switch on and 17 image elements for that channel. Switching off removed all 17. Switching on in compact list restored them and returning to grid preserved the choice. We visually checked two images. The fictional demo has no real artwork. Both refresh settings stayed off. No new Obsidian crash report appeared during this check.
+In the restored Mac test vault, remote thumbnails were off. Enabling them displayed both reported channel thumbnails. After reload the dashboard showed the switch on and 17 image elements for that channel. Switching off removed all 17. Switching on in compact list restored them and returning to grid preserved the choice. We visually checked two images. The fictional demo has no real artwork. Both refresh settings stayed off. No new Obsidian crash report appeared during this check.
 
 The offline simulation also checks a failed feed image, one fallback attempt, invalid sources and opt-out. The desktop suite now checks that a populated fictional library starts with the switch off and no thumbnail images in either layout.
 
@@ -171,11 +171,46 @@ A simulated host loaded the checksum-verified 2.0.1 bundle, changed Watch Later 
 
 The tester kit now includes a fictional library outside the plugin folder. The extracted sample passed the same disk restore and conflict checks. These tests don't cover the native save dialog, a live vault upgrade or cold startup.
 
+## Windows and Linux desktop results on December 20, 2026
+
+[All four hosted jobs passed](https://github.com/ExploitedBlackDuck/obsidian-opentube/actions/runs/50652464006) on QA commit `3597fa7`. The job logs confirmed matching installer and app versions.
+
+| Hosted desktop | Obsidian 1.7.4 | Obsidian 1.15.1 |
+| --- | --- | --- |
+| Windows Server 2022 | 5 of 5 passed | 5 of 5 passed |
+| Ubuntu 22.04 with Xvfb | 5 of 5 passed | 5 of 5 passed |
+
+Each job also passed 166 unit tests and the 43,950-video restore test. Desktop checks covered startup, thumbnail defaults, a synthetic 1,465-row HTTP Takeout CSV through the file input, filtering, layout switching, viewing status, Markdown notes, settings and theme changes. Only the newer version checked Bases.
+
+The [initial run](https://github.com/ExploitedBlackDuck/obsidian-opentube/actions/runs/50651347549) exposed a focus problem on both 1.7.4 hosts. Escape cleared search but activated a Markdown tab. Using the dashboard's Obsidian keyboard scope for search Escape fixed the problem. The regression test checks that all 11 videos return, focus stays on the dashboard and the grid button works. The same sequence passed manually on macOS 1.15.1 in OT240 Upgrade. The library file stayed byte-for-byte unchanged and no new Obsidian diagnostic report appeared. The earlier Mac stability runs preceded this keyboard fix.
+
+## Offline capacity checks on December 20, 2026
+
+Each run used a separate Node 25.9.0 process, 1,000 fictional channels and temporary JSON files. All runs passed. After saving one Watch Later change and reopening the library, we exported a backup, previewed it and restored it to a separate file. We reopened that file and checked every video's channel, viewing status and Watch Later flag.
+
+| Videos | Load | Sort and verify | ID search | Save | Reload | Backup bytes | Restore, reload and verify | Peak RSS |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 580 ms | 704 ms | 67 ms | 512 ms | 653 ms | 74,580,903 | 3,115 ms | 1,405 MiB |
+| 250,000 | 1,264 ms | 1,874 ms | 197 ms | 1,492 ms | 1,452 ms | 185,892,974 | 6,259 ms | 2,535 MiB |
+| 500,000 | 2,371 ms | 3,357 ms | 302 ms | 4,470 ms | 4,706 ms | 371,413,092 | 14,644 ms | 3,332 MiB |
+
+These are single runs. Peak memory includes fixture generation, the backup and both stores. The restore column excludes export and preview. The test doesn't run Obsidian, render thumbnails or refresh feeds. The largest live dashboard test remains 43,950 videos. We haven't established a maximum supported library size.
+
+To reproduce, run one size at a time with several GiB of free memory and space for two library files. Replace 100000 with 250000 or 500000 for larger runs.
+
+```sh
+node --max-old-space-size=3584 --import tsx --import ./tests/setup.mjs tests/scale/capacity.ts 100000 --backup
+```
+
+## December 20 packaging verification
+
+A fresh extraction of the 2.4.0 source ZIP passed a clean dependency install, build, strict unused checks, desktop test type checks, release validation and all 166 unit tests. Compiled startup and draft recovery passed. The rebuilt main.js matched the staged release byte for byte. Both npm audits returned zero known vulnerabilities.
+
+[GitHub Actions run 50652464006](https://github.com/ExploitedBlackDuck/obsidian-opentube/actions/runs/50652464006) passed on commit 3597fa7. Subsequent changes cover documentation, screenshots and the standalone capacity probe. No shipped plugin code changed.
+
 ## Open release checks
 
-The automated 1.7.2 and latest targets stopped before UI assertions. macOS couldn't attach the installer images. Pointing WebDriver at the installed Obsidian binary also failed during session creation. Repeat on a compatible host.
-
-The Windows and Linux workflow targets the public 1.7.4 build and the latest desktop release. The separate 1.7.2 target remains available for an early-access test environment. Local validation covered the workflow syntax, version selection for all three commands and TypeScript compilation. The Windows and Linux jobs haven't run.
+Obsidian 1.7.2 passed the API type check. Its early-access runtime remains unverified. The automated Mac launcher failed before UI assertions, so Mac desktop evidence comes from manual testing. The hosted runs didn't exercise external playback, the native file chooser or the reporter's real Windows 11 export.
 
 Get Windows and Linux feedback. Validate an anonymized PocketTube export and German wording before claiming full compatibility. Prior preview results are recorded in the [roadmap](OpenTube-2027-Roadmap.md).
 
@@ -186,7 +221,7 @@ OpenTube 2.0.1 targets Obsidian desktop. The DuckDuckGo option uses a macOS syst
 
 On macOS with Obsidian 1.15.1, manual checks covered embedded playback, Duck Player, timestamp links and saving with OpenMarks 0.2.15. In a disposable vault, we created a packet loss note, checked that its `1:23` link ended in `&t=83s` and confirmed the same video appeared in OpenMarks. We also checked the light theme, Watch Later and compact list with remote thumbnails enabled.
 
-The screenshots mix public YouTube videos with staged viewing statuses and fictional examples. The feed failure is simulated. The embedded player screenshot shows the preview before playback. The displayed counts and dates aren’t a live feed comparison.
+The 2.4.0 guide shows public videos and fictional test data on macOS. The player images show playback options and the note controls. Here we used David Bombal’s channel for the dashboard example only. The displayed counts and dates aren’t a live feed comparison.
 
 We still need feedback on Windows, Linux and Obsidian 1.7.2. Premium behavior depends on the external browser session. Please see [community tests](COMMUNITY_TESTING.md) and the [release checklist](RELEASE.md).
 

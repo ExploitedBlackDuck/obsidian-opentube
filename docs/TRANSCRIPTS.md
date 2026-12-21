@@ -1,12 +1,31 @@
 # Search YouTube transcripts in OpenTube for Obsidian
 
-**2.4.0 desktop candidate** · Tested with simulated vaults. Try this build in a disposable vault with sync off. It includes the 2.3.0 preview’s playlist changes, which older releases might not understand.
+You can search imported captions in OpenTube 2.4.0 on desktop. If you already have OpenTube installed, skip to the [worked example](#find-a-word-across-videos).
 
 ## Install in a test vault
 
 1. Create an empty vault in Obsidian, then close it.
 2. Unzip the desktop download. Place the entire **opentube** folder in the test vault’s **.obsidian/plugins/** folder. On Mac, press Command + Shift + period in Finder to show hidden files.
 3. Reopen the vault. In **Settings → Community plugins**, enable OpenTube. The desktop ZIP includes main.js, manifest.json and styles.css. It doesn't include any of your data.
+
+## Find a word across videos
+
+OpenTube searches captions you've saved in your vault. It doesn't download them. Use text you have permission to keep. The following example uses fictional captions in a test vault.
+
+From the dashboard, choose **…** beside **Refresh All**, then **Search transcripts → Import transcript**. Enter your own video link. Paste timestamped text like this or choose a subtitle file.
+
+    0:00 How can we see air moving?
+    0:24 Warm air bends light differently than cool air.
+    1:23 Watch the airflow above the candle.
+    2:08 A small fan changes the direction of the plume.
+
+![Import transcript shows four timestamped lines and the Save Markdown button](screenshots/import-240.jpg)
+
+Choose **Save Markdown**. Return to **Search transcripts**, type `airflow` and press Enter. The example finds one match at **1:23**.
+
+![The airflow search finds the sentence about the candle at 1:23](screenshots/match-240.jpg)
+
+Choose **1:23** to open the source on YouTube. Choose **Open Markdown** to read the transcript locally. To keep the sentence in a research note, select **Extract passage → Choose note…** and pick the note.
 
 ## Search while watching
 
@@ -34,7 +53,7 @@ Files can be up to 2 MB and 20,000 passages. Subtitle start times round down to 
 
 ## Find and quote a passage
 
-1. Choose **OpenTube: Search transcripts** or the dashboard’s file search button. If you started in a video, select **All videos** to widen the search.
+1. Choose **OpenTube: Search transcripts** or **… → Search transcripts** beside **Refresh All**. If you started in a video, select **All videos** to widen the search.
 2. Type **public records** and press Enter. The phrase can span adjacent captions. Search ignores capitalization and extra spaces. Use **Next** for additional pages of 50 results.
 3. Click **1:23** to open YouTube at the start of the match. **Open Markdown** opens the local file instead.
 4. Choose **Extract passage**. Add surrounding captions with **+ Earlier** or **+ Later**. Select just the words you want, or leave the passage unselected to keep it all. Selecting only “records changed in March” makes the source link start at **1:25**.
@@ -46,6 +65,4 @@ The transcript is a plain Markdown file in **OpenTube/Transcripts/** named after
 
 Edit the words directly in Obsidian. Keep the ID filename, title heading, source link and bullet layout intact. Optional note properties are supported. A changed link or broken structure can make a file unreadable to the plugin. An identical import reuses the file. To replace it, move the old file outside the transcript folder first. Deleting the transcript in Obsidian leaves your saved quotes intact.
 
-## Verification
-
-The Mac Lab test used synthetic German captions. One match spanned two lines. The embedded player reached 1:22 and 0:12 from the results and kept the unfinished note. Compiled desktop and mobile tests cover quote destinations and duplicate protection. Physical mobile testing remains open.
+[Return to the guide](GUIDE.md#take-notes) · [Back up your transcripts](GUIDE.md#choose-a-backup)

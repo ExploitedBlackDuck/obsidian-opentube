@@ -1,8 +1,26 @@
 # OpenTube for Obsidian | 2027 roadmap
 
-Drafted December 19, 2026 · Baseline 2.0.1 · OffByDefault Security Labs
+Updated December 20, 2026 · Baseline 2.0.1 · OffByDefault Security Labs
 
 **Capture a thought while the video is playing and find that moment again later.** Keep the result readable in an existing vault without OpenTube. This plan covers the Obsidian plugin only. The Rust application has its own release cycle.
+
+## First priority after 2.4.0 · iPad beta
+
+Keep the December 22 desktop release separate. Start iPad work as soon as the desktop update is available and any urgent upgrade issues are resolved. Aim for a small volunteer beta in early January 2027. This depends on access to a physical iPad and successful device testing.
+
+**Goal.** A student can paste a public video link, watch in Obsidian, capture a thought with a timestamp, close the vault and return to that moment from one Markdown note.
+
+**December 20 baseline.** We compiled a separate mobile build from the 2.4.0 source. Type checking passed. The bundle listed only Obsidian as an external dependency. Simulated startup, draft restart and nine interface checks passed. The Mac couldn't connect to CoreSimulator. We haven't verified a physical iPad. The generated manifest still uses the desktop ID and version. Keep this build internal.
+
+### Before inviting testers
+
+1. **Isolate the beta.** Give the beta a distinct version and release channel. Check the manifest, tag and installed files together. Keep the stable release and update path intact. Test a pinned prerelease through [BRAT](https://docs.obsidian.md/plugins/releasing/beta-testing) in a fresh local vault with sync off. Never install both builds in one vault. Verify removal and return to the stable desktop build in a separate vault.
+2. **Test the player on an iPad.** Start a public video with a tap. Pause, seek forward and back, then capture and reopen three moments. Compare each link with the displayed time within one second. Never reuse the previous time after seeking. Test a blocked embed and a manual timestamp after returning from the browser. If automatic capture fails, keep the full beta on hold and label any manual-only test separately.
+3. **Test the editor by touch.** Check portrait, landscape and a narrow multitasking window. Keep Capture time and Save note reachable above the onscreen keyboard. Repeat with a hardware keyboard if available. Try transcript search, quoting, jumping back and VoiceOver labels.
+4. **Protect the note.** Switch apps mid-draft, return, save and reopen the vault. Test recovery on and off, a failed save and a retry. Confirm one intact Markdown entry and a working time link. Test JSON export and restore separately from Markdown backup. Stop for a crash, lost text, duplicate entry or incorrect timestamp.
+5. **Run a small pilot.** Invite three to five volunteers across two iPad sizes after an internal device pass. Provide a short installation and removal guide, a public sample link and a feedback form. Collect only build numbers, iPad model, iPadOS and Obsidian versions, orientation, keyboard type, expected and actual results. Ask for a second check the next day. Omit private notes, histories and backups.
+
+Leave Android validation, account sync, collection changes and desktop download tools outside the initial iPad beta. Expand device support only after testing each platform.
 
 ## Where we are
 
@@ -28,7 +46,8 @@ These windows guide development. They aren't release commitments. The version nu
 
 | Window | Milestone | Result a tester should see |
 | --- | --- | --- |
-| Q1 | 2.4 · Take notes on one video | Start from a link, save a timestamp, reopen the same note and recover an unfinished draft |
+| First after 2.4.0 | iPad beta · highest priority | Install in an isolated vault, capture by touch and reopen the saved moment on a real iPad |
+| Q1 | Desktop follow-up · Take notes on one video | Start from a link, save a timestamp, reopen the same note and recover an unfinished draft |
 | Q2 | 2.5.0 · Organize, review and cite | Filter videos, put a channel in several collections, download timed captions with optional yt-dlp and quote a passage |
 | Q2–Q4 | German localization | Use the core workflow in German, with English fallback and unchanged vault files |
 | Q3 | PocketTube import and optional sync | Import a backup once or opt in to ongoing updates from PocketTube to OpenTube |
@@ -58,6 +77,7 @@ Before release, confirm a tester can find a quotation, cite it once and return t
 
 - **Selective video filtering.** A [digital art learner](https://www.reddit.com/r/ObsidianMD/comments/1yo9vhi/comment/19ue19h9g08e8/) wants tutorials without product reviews. Offer per-channel include and exclude terms, a preview, and individual keep or hide controls. Evaluate an optional 30-video display limit. Keep filters reversible, preserve notes, saved items and history, and test that hidden videos stay hidden after refresh.
 - **Multiple collections per channel.** A [reader organizing channels by topic](https://www.reddit.com/r/ObsidianMD/comments/1yo9vhi/comment/19ue019xnyykl/) described grouping channels by their own interests. Allow one channel in several collections, including nested ones. Migrate existing assignments, deduplicate refreshes and parent counts, and keep a single viewing history. Removing membership must leave the channel and other memberships intact. Test backup, restore and repeated PocketTube imports.
+- **December 20 follow-up.** The reader confirmed that multiple memberships would help. Test a channel in both Tech and Python. One refresh should produce one video and one note across both views. Ask whether they also want to file just one woodworking tutorial without adding the whole channel. Treat per-video filing as a separate question.
 
 #### 2.5.0 · Automatic transcript downloads on desktop
 
@@ -131,7 +151,7 @@ Before deciding, review platform terms, permissions, Obsidian review requirement
 
 ### Q4 · Work across devices
 
-Begin physical device checks in Q1. Expand support claims only after the relevant tests pass.
+Build on the Q1 iPad pilot and extend coverage to Android and cross-device workflows. Expand support claims only after the relevant tests pass.
 
 - Test iPadOS and Android with touch, a hardware keyboard, rotation, backgrounding and interrupted saves. Check that the keyboard leaves capture and save reachable.
 - Repeat the main workflow on macOS, Windows and Linux. Check keyboard navigation, screen reader labels, narrow windows and the minimum supported Obsidian version.
@@ -196,7 +216,7 @@ All 127 automated tests passed, along with both compiled transcript simulations,
 
 ### Embedded playback on macOS · December 19, 2026
 
-In OpenTube Lab on Obsidian 1.15.1, the 2.3.2 preview played Dave's Garage video sjIaX63-YLE (17:06) inside Obsidian. The original build rejected a paused capture at 0:38 after 1.5 seconds and left 0:23 in the draft. A repeat listening request didn't refresh a paused clock. The corrected build retains a reported paused position until the player changes state. Running samples still expire.
+In OpenTube Lab on Obsidian 1.15.1, the 2.3.2 preview played a public video (17:06) inside Obsidian. The original build rejected a paused capture at 0:38 after 1.5 seconds and left 0:23 in the draft. A repeat listening request didn't refresh a paused clock. The corrected build retains a reported paused position until the player changes state. Running samples still expire.
 
 | Action | YouTube elapsed | Captured |
 | --- | --- | --- |
