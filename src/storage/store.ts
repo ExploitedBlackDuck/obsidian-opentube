@@ -111,7 +111,7 @@ function sanitizeSettings(raw: unknown): OpenTubeSettings {
       : "auto";
 
   return {
-    playback: obj.playback === "ask" || obj.playback === "embedded" || obj.playback === "duckduckgo" ? obj.playback : "browser",
+    playback: obj.playback === "duckduckgo" ? "ask" : obj.playback === "ask" || obj.playback === "embedded" ? obj.playback : "browser",
     captureKey: obj.captureKey==="Y" || obj.captureKey==="off" ? obj.captureKey : DEFAULT_SETTINGS.captureKey,
     retentionDays: typeof obj.retentionDays === "number" && [30,90,180,365].includes(obj.retentionDays) ? obj.retentionDays : 0,
     dualFeed: obj.dualFeed !== false,
