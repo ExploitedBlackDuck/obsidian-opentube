@@ -3,7 +3,7 @@ name: Desktop release checks
 on:
   workflow_dispatch:
   push:
-    branches: ["qa/opentube-2.4.0"]
+    branches: ["qa/opentube-2.4.1"]
 
 permissions:
   contents: read
