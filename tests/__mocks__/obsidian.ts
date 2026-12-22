@@ -2,6 +2,8 @@ export function normalizePath(path: string): string {
   return path.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/|\/$/g, "");
 }
 
+export class TFolder { children: (TFile | TFolder)[] = []; }
+
 export class TFile {
   path: string;
   constructor(path = "") {

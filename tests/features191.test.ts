@@ -1,6 +1,5 @@
 import { it } from "node:test";
 import { expect } from "expect";
-import {duckArguments} from "../src/services/playback";
 import {RefreshService} from "../src/services/refreshService";
 import {OpenTubeStore, MemoryStorageAdapter} from "../src/storage/store";
 import {HostRateLimiter} from "../src/network/rateLimiter";
@@ -42,9 +41,9 @@ it("keeps a successful refresh when history is unavailable",async()=>{
 });
 it("honors single feed preferences and avoids adding Shorts to long-form subscriptions",async()=>{
   const {service,store,calls}=await setup();
-  await store.updateSettings({dualFeed:false,playback:"duckduckgo"});
+  await store.updateSettings({dualFeed:false,playback:"ask"});
   await store.load();
-  expect(store.getSettings()).toMatchObject({dualFeed:false,playback:"duckduckgo"});
+  expect(store.getSettings()).toMatchObject({dualFeed:false,playback:"ask"});
   await service.refreshChannel(id);
   expect(calls).toHaveLength(1);
   await store.updateSettings({dualFeed:true});
@@ -53,7 +52,9 @@ it("honors single feed preferences and avoids adding Shorts to long-form subscri
   expect(calls).toHaveLength(2);
   expect(calls[1]).toContain("playlist_id=UULF");
 });
-it("passes only the canonical video URL to the fixed Mac browser",()=>{
-  expect(duckArguments("11111111111")).toEqual(["-b","com.duckduckgo.macos.browser","https://www.youtube.com/watch?v=11111111111"]);
-  expect(()=>duckArguments("11111111111&token=secret")).toThrow();
+it("asks before opening a video after upgrading a Mac player preference", async () => {
+  const adapter = {load: async () => ({settings:{playback:"duckduckgo"}}), save: async () => {}};
+  const store = new OpenTubeStore(adapter);
+  await store.load();
+  expect(store.getSettings().playback).toBe("ask");
 });

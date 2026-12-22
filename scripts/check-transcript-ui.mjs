@@ -37,7 +37,10 @@ export async function transcriptSmoke(api, app, commands, notices, dependencies,
   const notes=new Map([["Reading.md","Original paragraph."]]);
   const get = p => notes.has(p) ? Object.assign(new api.TFile(p),{extension:"md"}) : null;
   Object.assign(app.vault,{
-    getMarkdownFiles:()=>[...notes.keys()].map(get),getAbstractFileByPath:get,
+    getMarkdownFiles:()=>[...notes.keys()].map(get),getAbstractFileByPath:p=>{
+      const children=[...notes.keys()].filter(name=>name.startsWith(p+"/")).map(get);
+      return children.length ? Object.assign(new api.TFolder(),{children}) : get(p);
+    },
     read:async f=>notes.get(f.path),
     create:async(p,text)=>{assert.ok(!notes.has(p));notes.set(p,text);},
     process:async(f,change)=>notes.set(f.path,change(notes.get(f.path)))

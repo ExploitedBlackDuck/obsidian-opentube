@@ -433,7 +433,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    column-gap: var(--size-4-3);
+    gap: 0 var(--size-4-3);
   }
   .opentube-video.is-list .opentube-video-actions {
     grid-column: 2;

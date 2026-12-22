@@ -1,6 +1,6 @@
 {
   "name": "opentube",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "Privacy-conscious Obsidian plugin for tracking YouTube channels and managing unwatched videos.",
   "main": "main.js",
   "scripts": {

@@ -1,12 +1,10 @@
 # Search YouTube transcripts in OpenTube for Obsidian
 
-You can search imported captions in OpenTube 2.4.0 on desktop. If you already have OpenTube installed, skip to the [worked example](#find-a-word-across-videos).
+You can search imported captions in OpenTube 2.4.1 on desktop. If you already have OpenTube installed, skip to the [worked example](#find-a-word-across-videos).
 
 ## Install in a test vault
 
-1. Create an empty vault in Obsidian, then close it.
-2. Unzip the desktop download. Place the entire **opentube** folder in the test vault’s **.obsidian/plugins/** folder. On Mac, press Command + Shift + period in Finder to show hidden files.
-3. Reopen the vault. In **Settings → Community plugins**, enable OpenTube. The desktop ZIP includes main.js, manifest.json and styles.css. It doesn't include any of your data.
+Create an empty desktop vault. Go to **Settings → Community plugins → Browse**. Search for **OpenTube**, install it and select **Enable**. For a manual installation, follow the [installation guide](../README.md#install-opentube).
 
 ## Find a word across videos
 

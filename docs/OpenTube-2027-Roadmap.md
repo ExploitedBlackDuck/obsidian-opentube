@@ -1,12 +1,12 @@
 # OpenTube for Obsidian | 2027 roadmap
 
-Updated December 20, 2026 · Baseline 2.0.1 · OffByDefault Security Labs
+Updated December 21, 2026 · Baseline 2.4.1 · OffByDefault Security Labs
 
 **Capture a thought while the video is playing and find that moment again later.** Keep the result readable in an existing vault without OpenTube. This plan covers the Obsidian plugin only. The Rust application has its own release cycle.
 
-## First priority after 2.4.0 · iPad beta
+## First priority after 2.4.1 · iPad beta
 
-Keep the December 22 desktop release separate. Start iPad work as soon as the desktop update is available and any urgent upgrade issues are resolved. Aim for a small volunteer beta in early January 2027. This depends on access to a physical iPad and successful device testing.
+The iPad beta has its own plugin ID. Keep it separate from the 2.4.1 desktop release. Aim for a small volunteer beta in early January 2027. This depends on access to a physical iPad and successful device testing.
 
 **Goal.** A student can paste a public video link, watch in Obsidian, capture a thought with a timestamp, close the vault and return to that moment from one Markdown note.
 
@@ -26,7 +26,7 @@ Leave Android validation, account sync, collection changes and desktop download 
 
 The first 15 hours brought 391 reported Reddit upvotes. That measures interest. The more useful evidence for planning came from readers who described where they got stuck, including installation, finding the timestamp control and opening duplicate tabs.
 
-The [2.3.2 Mac Lab build](PREVIEW.md) has embedded timestamp capture, larger editors, drafts that last for the vault session, public playlist feeds, searchable imported transcripts and manual citation keys. In the Mac test, immediate captures after forward, backward and repeated seeks matched the displayed time. A late player update can still affect capture. See the [test record](#historical-test-results) below.
+The [2.4.1 desktop plugin](PREVIEW.md) has embedded timestamp capture, larger editors, drafts that last for the vault session, public playlist feeds, searchable imported transcripts and manual citation keys. In the Mac test, immediate captures after forward, backward and repeated seeks matched the displayed time. A late player update can still affect capture. See the [test record](#historical-test-results) below.
 
 **Can a first-time user paste one video link, save a thought and return to the right moment the next day without subscribing?** Prioritize that path before adding more settings.
 
@@ -46,7 +46,7 @@ These windows guide development. They aren't release commitments. The version nu
 
 | Window | Milestone | Result a tester should see |
 | --- | --- | --- |
-| First after 2.4.0 | iPad beta · highest priority | Install in an isolated vault, capture by touch and reopen the saved moment on a real iPad |
+| First after 2.4.1 | iPad beta · highest priority | Install in an isolated vault, capture by touch and reopen the saved moment on a real iPad |
 | Q1 | Desktop follow-up · Take notes on one video | Start from a link, save a timestamp, reopen the same note and recover an unfinished draft |
 | Q2 | 2.5.0 · Organize, review and cite | Filter videos, put a channel in several collections, download timed captions with optional yt-dlp and quote a passage |
 | Q2–Q4 | German localization | Use the core workflow in German, with English fallback and unchanged vault files |
@@ -81,7 +81,7 @@ Before release, confirm a tester can find a quotation, cite it once and return t
 
 #### 2.5.0 · Automatic transcript downloads on desktop
 
-OpenTube 2.4.0 keeps manual import. For 2.5.0, add **Download transcript** for the current video. Offer **Automatically download missing transcripts when I open a video** as a separate choice, off by default. Explain that this contacts YouTube and that vault sync can copy saved captions. Never fetch captions during startup, feed refresh or library browsing.
+OpenTube 2.4.1 keeps manual import. For 2.5.0, add **Download transcript** for the current video. Offer **Automatically download missing transcripts when I open a video** as a separate choice, off by default. Explain that this contacts YouTube and that vault sync can copy saved captions. Never fetch captions during startup, feed refresh or library browsing.
 
 - Use a separately installed [yt-dlp](https://github.com/yt-dlp/yt-dlp). Reuse the extractor’s caption-only workflow without its plain-text cleanup. Prefer creator captions in the selected language, then try automatic captions. Keep WebVTT timestamps for search, jumps and quotes. Don't download audio or video.
 - Check for an existing transcript by video ID before requesting captions and again before saving. Share concurrent requests. Pass validated, size-limited UTF-8 captions through the existing Markdown importer. Never overwrite edits. Clean up temporary files on cancellation and failure.
@@ -106,7 +106,7 @@ Changing the interface language must leave Markdown, existing folder names, prop
 
 ### Q3 · Bring PocketTube collections into OpenTube
 
-A [Reddit follow-up](https://www.reddit.com/r/ObsidianMD/comments/1yo9vhi/comment/19udf94c217k4/) confirmed a preference for ongoing updates. Keep the one-time local import available. Plan optional one-way synchronization from PocketTube to OpenTube after 2.4.0. The reader left sync direction and conflict handling open.
+A [Reddit follow-up](https://www.reddit.com/r/ObsidianMD/comments/1yo9vhi/comment/19udf94c217k4/) confirmed a preference for ongoing updates. Keep the one-time local import available. Plan optional one-way synchronization from PocketTube to OpenTube after 2.4.1. The reader left sync direction and conflict handling open.
 
 1. **Experimental preview in 2.3.2.** Read a subscription backup, show the group hierarchy and counts, and wait for confirmation. Keep existing subscriptions in place. Verify a recovery copy before merging. The [preview guide](PREVIEW.md#pockettube-import-experimental) explains how repeated memberships work.
 2. **Before community release.** Verify a current browser export made with disposable groups. Compare group paths, empty groups, duplicate memberships and channel IDs before and after a second import. Check desktop and mobile file pickers. Ask testers for redacted examples only.
@@ -143,7 +143,7 @@ Before release, disconnect the test device, open a previously linked file, jump 
 
 #### Q3 2027 · Evaluate optional yt-dlp video downloads
 
-Downloading video files is a separate research question for the 2.6 local media work. It isn't a feature commitment or part of 2.4.0. A community member already runs yt-dlp in a terminal and wants notes to point to files in a separate directory.
+Downloading video files is a separate research question for the 2.6 local media work. It isn't a feature commitment or part of 2.4.1. A community member already runs yt-dlp in a terminal and wants notes to point to files in a separate directory.
 
 Compare linking an existing file with an explicit, one-video action using a separately installed [yt-dlp](https://github.com/yt-dlp/yt-dlp). Start with authorized test media. Check whether users need a download button once they can link and relink files. Keep the original URL, video ID and timestamp links usable without any external tool.
 
@@ -165,7 +165,7 @@ Use the [desktop testing guide](COMMUNITY_TESTING.md) for the public baseline. L
 ## Release decisions
 
 - Keep subscriptions, local history, Markdown, Bases, optional thumbnails and OpenMarks working. No sign-in, new telemetry or mandatory API key.
-- Don't infer external player positions. Keep 2.4.0 caption import manual. Require explicit opt-in for 2.5.0 automatic retrieval and limit it to captions users have permission to save. Explain how folders and sync affect privacy.
+- Don't infer external player positions. Keep 2.4.1 caption import manual. Require explicit opt-in for 2.5.0 automatic retrieval and limit it to captions users have permission to save. Explain how folders and sync affect privacy.
 - Treat copied citation syntax separately from a live Zotero library connection. Don't create bibliography records without explicit user action.
 - Before each release run unit, type, build, security and restore checks. Verify the compiled plugin in a disposable vault. Verify real players and device behavior separately. Keep public 2.0.1 available until release approval.
 - After launch review missing search results, time to first saved note, lost drafts, broken links and repeated feature requests from voluntary reports. Record version, device and reproduction steps without private vault data.

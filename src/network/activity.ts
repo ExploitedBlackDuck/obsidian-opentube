@@ -6,7 +6,6 @@ export const activityLabels = {
   image: "Thumbnail loads (including cache hits)",
   embed: "Embedded players opened",
   browser: "Default browser launches requested",
-  duck: "DuckDuckGo launches requested",
 };
 
 export class Activity {

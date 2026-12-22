@@ -43,8 +43,8 @@ it("waits for an explicit choice and only dispatches the selected player", async
   try {
     const store = {getSettings: () => ({playback:"ask"}), recordVideoOpened: fn()};
     const view = new OpenTubeDashboardView({} as WorkspaceLeaf, {store,refreshService:{getRuntimeState:()=>({})}} as unknown as OpenTubePlugin);
-    const playEmbedded = fn(), openDuck = fn(), openVideoOnYouTube = fn();
-    Object.assign(view, {playEmbedded, openDuck, openVideoOnYouTube});
+    const playEmbedded = fn(), openVideoOnYouTube = fn();
+    Object.assign(view, {playEmbedded, openVideoOnYouTube});
     const video = {id:"11111111111", title:"Test"};
     const show = () => (view as unknown as {playDefault(v: typeof video):void}).playDefault(video);
     show();
@@ -53,12 +53,13 @@ it("waits for an explicit choice and only dispatches the selected player", async
     await controls.get("Copy link")!.onclick!();
     expect(writeText).toHaveBeenCalledWith("https://www.youtube.com/watch?v=11111111111");
     expect(store.recordVideoOpened).not.toHaveBeenCalled();
-    for (const fn of [playEmbedded, openDuck, openVideoOnYouTube]) expect(fn).not.toHaveBeenCalled();
-    for (const name of ["DuckDuckGo for Mac","Default browser","In Obsidian"]) {
+    for (const fn of [playEmbedded, openVideoOnYouTube]) expect(fn).not.toHaveBeenCalled();
+    expect(controls.has("DuckDuckGo for Mac")).toBe(false);
+    for (const name of ["Default browser","In Obsidian"]) {
       show();
       controls.get(name)!.onclick!();
     }
-    for (const fn of [playEmbedded, openDuck, openVideoOnYouTube]) { expect(fn).toHaveBeenCalledTimes(1); expect(fn).toHaveBeenCalledWith(video); }
+    for (const fn of [playEmbedded, openVideoOnYouTube]) { expect(fn).toHaveBeenCalledTimes(1); expect(fn).toHaveBeenCalledWith(video); }
     controls.clear();
     Platform.isMacOS = false;
     show();
