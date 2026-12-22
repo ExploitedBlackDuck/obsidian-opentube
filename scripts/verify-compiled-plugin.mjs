@@ -80,6 +80,7 @@ const obsidianMock = {
       notices.push(msg);
     }
   },
+  TFolder: class {},
   TFile: class {
     constructor(p) {
       this.path = p;

@@ -64,6 +64,8 @@ const includeEntries = [
   "eslint.config.mjs",
   "styles.css",
   "README.md",
+  "CONTRIBUTING.md",
+  ".github/workflows",
   "LICENSE",
 ];
 
