@@ -77,7 +77,7 @@ it("counts only dispatched requests and retains no URLs in activity",async()=>{
   const client=new ObsidianHttpClient({activity,transport:async()=>({status:200,text:"ok"})});
   await client.get("https://www.youtube.com/feeds/videos.xml?channel_id=UCdemoSystemsLab00000001");
   await expect(client.get("https://example.org/private")).rejects.toThrow();
-  expect(activity.rows().map(x=>x.count)).toEqual([1,0,0,0,0,0,0]);
+  expect(activity.rows().map(x=>x.count)).toEqual([1,0,0,0,0,0]);
   expect(JSON.stringify(activity.rows())).not.toContain("UCdemo");
   activity.clear();
   expect(activity.rows().every(x=>x.count===0)).toBe(true);
