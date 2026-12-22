@@ -95,7 +95,7 @@ export interface VideoItem {
 }
 
 export interface OpenTubeSettings extends RateLimitConfig {
-  playback: "ask" | "browser" | "embedded" | "duckduckgo";
+  playback: "ask" | "browser" | "embedded";
   captureKey: "Enter" | "Y" | "off";
   retentionDays: number;
   dualFeed: boolean;
