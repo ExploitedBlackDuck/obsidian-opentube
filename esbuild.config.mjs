@@ -52,7 +52,7 @@ if (prod) {
   const inputs = Object.keys(metafile.inputs);
   const modules = new Set(Object.values(metafile.outputs).flatMap(output =>
     output.imports.filter(item => item.external).map(item => item.path)));
-  const allowed = mobile ? ["obsidian"] : ["obsidian","child_process"];
+  const allowed = ["obsidian"];
   if (!inputs.length || inputs.some(file => !file.startsWith("src/") || file.includes("/node_modules/")) ||
       [...modules].some(name => !allowed.includes(name))) {
     throw Error("Unexpected plugin dependency. Review the build inputs and external modules.");

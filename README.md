@@ -4,9 +4,9 @@
 
 OpenTube works inside your existing Obsidian vault. A timestamp in your Markdown note takes you back to the moment you wanted to remember. Your notes stay readable even if you remove the plugin. You don't need a Google account or API key.
 
-> **Obsidian desktop only.** This guide covers **OpenTube 2.4.0**. Check your installed version in **Settings → Community plugins**. If you’re using 2.0.1, [review the changes](docs/RELEASE_NOTES_2.4.0.md) and [back up before updating](docs/GUIDE.md#update-or-remove-opentube).
+> **Obsidian desktop only.** This guide covers **OpenTube 2.4.1**. Check your installed version in **Settings → Community plugins**. [Back up before updating](docs/GUIDE.md#update-or-remove-opentube). If you used the Mac DuckDuckGo shortcut, OpenTube will now ask where to play each video.
 
-[Install](#install-opentube) · [60-second walkthrough](#get-started-in-60-seconds) · [Explore features](#explore-opentube-240) · [Illustrated guide](docs/GUIDE.md) · [Shortcuts](docs/GUIDE.md#keyboard-shortcuts) · [Limits](docs/GUIDE.md#known-limitations) · [Troubleshooting](docs/GUIDE.md#troubleshooting)
+[Changes in 2.4.1](docs/RELEASE_NOTES_2.4.1.md) · [Install](#install-opentube) · [60-second walkthrough](#get-started-in-60-seconds) · [Explore features](#explore-opentube-241) · [Illustrated guide](docs/GUIDE.md) · [Shortcuts](docs/GUIDE.md#keyboard-shortcuts) · [Limits](docs/GUIDE.md#known-limitations) · [Troubleshooting](docs/GUIDE.md#troubleshooting)
 
 ![OpenTube 2.4.0 shows three David Bombal videos with thumbnails, play buttons and note controls](docs/screenshots/thumbnails-240.jpg)
 
@@ -17,7 +17,7 @@ OpenTube works inside your existing Obsidian vault. A timestamp in your Markdown
 After [installation](#install-opentube), try one video you already know. You can leave all settings at their defaults.
 
 1. Open the command palette with **Command + P** on Mac or **Ctrl + P** on Windows and Linux. Run **OpenTube: Open dashboard**.
-2. In 2.4.0, choose **Paste video link**. Paste a YouTube URL and select **Play in Obsidian**. You can skip subscribing.
+2. Choose **Paste video link**. Paste a YouTube URL and select **Play in Obsidian**. You can skip subscribing.
 3. Start playback. When you hear something worth keeping, choose **Capture time**. Write your thought and choose **Save note**.
 
 ![The player’s note box with a timestamp field, Capture time, space for a thought and Save note](docs/screenshots/player-240.jpg)
@@ -26,7 +26,7 @@ Open **Saved moments** to jump back while watching. Later, open the Markdown fil
 
 [See examples for studying, research, technical training and cooking](docs/GUIDE.md#four-ways-to-use-timestamped-notes).
 
-On 2.0.1 or in an external player, [enter the time manually](docs/GUIDE.md#take-notes) in **Video details**.
+In an external player, [enter the time manually](docs/GUIDE.md#take-notes) in **Video details**.
 
 ## Install OpenTube
 
@@ -37,21 +37,19 @@ Already installed? [Update or remove OpenTube safely](docs/GUIDE.md#update-or-re
 In **Settings → Community plugins → Browse**, search for **OpenTube**. If search comes up empty, try [Add to Obsidian on the official listing](https://community.obsidian.md/plugins/opentube) from your desktop. Select **Install** and then **Enable**.
 
 <details>
-<summary>Install a test kit manually in a disposable vault</summary>
+<summary>Install 2.4.1 manually</summary>
 
-If you have the **2.4.0 test kit**, use a new vault with sync off. For an existing installation, [back up first and follow the update steps](docs/GUIDE.md#update-or-remove-opentube).
-
-1. Unzip `opentube-test-kit-2.4.0.zip` outside the vault.
-2. Close the test vault. Copy the whole `opentube` folder into `.obsidian/plugins/` inside that vault. Create the plugins folder if needed. On Mac, press **Command + Shift + .** in Finder to show hidden folders.
-3. Check that `.obsidian/plugins/opentube/` contains `main.js`, `manifest.json` and `styles.css` directly.
-4. Reopen the vault. Go to **Settings → Community plugins**, allow community plugins and enable **OpenTube**.
+1. Download `main.js`, `manifest.json` and `styles.css` from the [2.4.1 release](https://github.com/ExploitedBlackDuck/obsidian-opentube/releases/tag/2.4.1). Skip the source archives.
+2. Close the vault. For a new installation, create `.obsidian/plugins/opentube/` in the vault and put those three files directly inside it. On Mac, press **Command + Shift + .** in Finder to show hidden folders.
+3. If you already use OpenTube, [back up and update in place](docs/GUIDE.md#update-or-remove-opentube). Keep `data.json` and recovery files.
+4. Reopen the vault and enable **OpenTube** in **Settings → Community plugins**.
 
 </details>
 
 ## Follow your first channel
 
-1. Open the dashboard. Choose **+ Channel or playlist** in 2.4.0 or **+ Channel** in 2.0.1.
-2. Paste a handle such as `@davidbombal` or a YouTube channel URL. In 2.4.0 you can also paste a public playlist URL to follow just one series.
+1. Open the dashboard. Choose **+ Channel or playlist**.
+2. Paste a handle such as `@davidbombal` or a YouTube channel URL. You can also paste a public playlist URL to follow just one series.
 3. Select **Add & Refresh**. This contacts YouTube immediately. Choose **All videos** to see everything you've collected.
 
 ![Follow a channel or playlist in OpenTube 2.4.0](docs/screenshots/follow-240.jpg)
@@ -60,15 +58,15 @@ If you have the **2.4.0 test kit**, use a new vault with sync off. For an existi
 
 **Seeing about 15 videos?** Each public feed usually contains about 15 recent uploads. OpenTube checks two overlapping feeds by default. You might see fewer than 30 unique videos. OpenTube keeps earlier discoveries, so your library can grow over time. [Learn how to add older videos](docs/GUIDE.md#find-older-videos).
 
-## Explore OpenTube 2.4.0
+## Explore OpenTube 2.4.1
 
 | What you'd like to do | Where to start |
 | --- | --- |
-| Get oriented | Replay [guided setup](docs/GUIDE.md#first-time-setup-in-240) or try the [German interface preview](docs/PREVIEW.md#german-preview). |
+| Get oriented | Replay [guided setup](docs/GUIDE.md#first-time-setup-in-241) or try the [German interface preview](docs/PREVIEW.md#german-preview). |
 | Organize subscriptions | [Group channels in nested collections](docs/GUIDE.md#organize-your-queue), switch between grid and list, favorite channels or [pause a feed](docs/GUIDE.md#change-a-subscription). |
 | Decide what to watch | Use Watch Later, New and Continue watching. [Filter, save searches and update several videos](docs/GUIDE.md#search-and-update-several-videos) at once. [Keyboard shortcuts](docs/GUIDE.md#keyboard-shortcuts) speed up review. |
 | Manage updates | [Check channel health](docs/GUIDE.md#find-older-videos), retry failures, schedule refreshes or load older uploads. Viewing status stays local. |
-| Choose a player | [Play in Obsidian, your browser or DuckDuckGo for Mac](docs/GUIDE.md#choose-a-player). For Premium, use your signed-in browser. OpenTube doesn't accept passwords, import cookies or block ads. |
+| Choose a player | [Play in Obsidian, use your default browser or copy a link](docs/GUIDE.md#choose-a-player). For Premium, use your signed-in browser. OpenTube doesn't accept passwords, import cookies or block ads. |
 | Capture ideas | [Customize the capture shortcut](docs/PREVIEW.md#choose-a-capture-shortcut), reopen an existing note, revisit saved moments or enable [local draft recovery](docs/PREVIEW.md#recover-a-draft-after-restart). |
 | Find a quote | [Paste captions or import TXT, SRT or VTT](docs/TRANSCRIPTS.md). Search one video or your saved transcripts. Jump to a timed match or quote a passage with its source. |
 | Organize research | [Insert an existing citation key](docs/PREVIEW.md#find-a-passage-again) or [browse video notes in Bases](docs/GUIDE.md#view-notes-in-bases). Citation keys aren't checked against Zotero. |
