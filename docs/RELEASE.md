@@ -1,4 +1,18 @@
-# OpenTube 2.4.0 release checklist
+# OpenTube 2.4.1 release checklist
+
+Run the repeatable checks below with version 2.4.1. Use the QA branch `qa/opentube-2.4.1` for desktop checks. Review the results against the candidate commit. The historical 2.4.0 results below don't count as passes for this build.
+
+Once the reviewed source is on main, run **Verify and attest OpenTube release files** manually. Check its commit SHA against the intended tag. Extract the workflow artifact and verify all three files before publishing.
+
+```sh
+for file in main.js manifest.json styles.css; do
+  gh attestation verify "$file" --repo ExploitedBlackDuck/obsidian-opentube || exit 1
+done
+```
+
+With release approval, attach only those three verified files individually to tag `2.4.1`. Keep test kits, ZIPs and checksum files out of release assets. Download the published files and repeat verification. Check the public scorecard and Community plugin update. Use the [2.4.1 notes](RELEASE_NOTES_2.4.1.md).
+
+## Shared checks
 
 The [community registry](https://github.com/obsidianmd/obsidian-releases/blob/master/community-plugins.json) listed `opentube` under `exploitedblackduck/obsidian-opentube` on December 19, 2026. GitHub reported a public repository with 2.0.1 as its latest release. The directory credits LanternSquid. Both the 2.0.1 and 2.4.0 manifests credit OpenTube Contributors.
 
@@ -20,7 +34,7 @@ npm test
 npm audit --omit=dev
 npm audit
 node scripts/package-release.mjs
-(cd release && shasum -a 256 -c opentube-2.4.0-SHA256.txt)
+(cd release && shasum -a 256 -c opentube-2.4.1-SHA256.txt)
 ```
 
 The package script generates a fictional demonstration vault. The tester ZIP also includes fictional-library.json outside the plugin folder. Run the [offline restore steps](COMMUNITY_TESTING.md#test-a-restore-offline-in-about-two-minutes) with the extracted sample. To test the compiled export dialog, run `node scripts/verify-compiled-plugin.mjs --transcripts /path/to/test-dependencies` with linkedom installed in that separate test folder. Test in a disposable copy. The optional OpenMarks probe needs a separate trusted source checkout.
@@ -56,6 +70,8 @@ node --import tsx --import ./tests/setup.mjs --test tests/scale/takeout.test.ts
 Use a fresh source extraction with the fictional demo vault. Run the full npm audit against the shipped lockfile before installing optional lint tools. Record the full audit separately from the production-only result. A failed request leaves the check open.
 
 ### Desktop tests on Windows and Linux
+
+## Historical 2.4.0 workflow and results
 
 The [desktop workflow](https://github.com/ExploitedBlackDuck/obsidian-opentube/blob/3597fa7b58310f9911bbb16f1838a9d1cb675e8c/.github/workflows/desktop-qa.yml) runs on a push to the dedicated `qa/opentube-2.4.0` branch. This exposes the source and logs publicly. Use only reviewed code and fictional test data. The workflow has read-only repository permissions and no release step.
 

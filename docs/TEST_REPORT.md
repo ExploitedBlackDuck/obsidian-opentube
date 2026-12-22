@@ -1,3 +1,13 @@
+# OpenTube 2.4.1 desktop checks
+
+On December 21, 2026, all 168 automated tests passed. A separate restore test covered 1,465 channels with 30 videos each. Strict Obsidian lint and the compiled plugin checks passed.
+
+In Obsidian 1.15.1 on macOS, a temporary test plugin exercised 250 dashboard renders and 50 chooser cancellations in a disposable vault. A copy of the 2.4.0 library retained the same 29 visible video IDs across a vault reload. The saved DuckDuckGo preference changed to Ask every time. The driver recorded no errors or unhandled rejections. No new Obsidian crash reports appeared during monitoring.
+
+A rebuild from the extracted source using the installed dependencies matched all three Mac-tested files byte for byte. These checks didn’t cover a full application restart, physical iPad, Windows or Linux.
+
+---
+
 # OpenTube 2.4.0 desktop candidate
 
 December 20, 2026. Feature freeze at edc2879. The public release was 2.0.1 at the time of testing.

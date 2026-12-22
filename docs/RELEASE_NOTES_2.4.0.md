@@ -8,7 +8,7 @@ Choose **Paste video link** and **Play in Obsidian**. Choose **Capture time**, w
 
 ![The player’s note box with Capture time and Save note](screenshots/player-240.jpg)
 
-[Explore the full feature list](../README.md#explore-opentube-240) or [follow the illustrated guide](GUIDE.md).
+[Explore the full feature list](../README.md#explore-opentube-241) or [follow the illustrated guide](GUIDE.md).
 
 ## What's new in 2.4.0
 

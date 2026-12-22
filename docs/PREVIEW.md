@@ -1,4 +1,4 @@
-# OpenTube 2.4.0 desktop walkthrough
+# OpenTube 2.4.1 desktop walkthrough
 
 [Back up before updating](GUIDE.md#update-or-remove-opentube). Older releases can’t read playlist subscriptions. Use a disposable vault with sync off for experimental imports.
 

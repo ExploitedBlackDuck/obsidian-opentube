@@ -2,7 +2,7 @@
 
 [60-second walkthrough](../README.md#get-started-in-60-seconds) · [Shortcuts](#keyboard-shortcuts) · [Known limitations](#known-limitations) · [Playback](#choose-a-player) · [Notes](#take-notes) · [Backups](#back-up-your-library) · [Privacy](#privacy-and-network-access) · [Updates and removal](#update-or-remove-opentube) · [FAQ](#frequently-asked-questions) · [Troubleshooting](#troubleshooting)
 
-## Start with one video in 2.4.0
+## Start with one video in 2.4.1
 
 Choose **Paste video link** to take notes without following a channel. The embedded player can capture time. Use manual timestamps with external players. See [capture shortcuts and draft storage](PREVIEW.md#choose-a-capture-shortcut) and [transcript search](TRANSCRIPTS.md). Import only captions you have permission to keep.
 
@@ -10,15 +10,15 @@ Try [David Bombal’s video on VLANs](https://www.youtube.com/watch?v=1qBOZInykM
 
 Choose **Create or open note** if you'd like to write without loading YouTube. You can give the note a title of your own. Paste the same link again to return to it.
 
-These screenshots show OpenTube 2.4.0 on macOS. The examples use public videos and fictional test data. See [where controls moved](#where-to-find-controls-in-240) if you’re upgrading.
+These screenshots show OpenTube 2.4.0 on macOS. The examples use public videos and fictional test data. See [where controls moved](#where-to-find-controls-in-241) if you’re upgrading.
 
-### First-time setup in 2.4.0
+### First-time setup in 2.4.1
 
 The welcome screen shows three steps for taking your first note. You can skip setup and paste a video link right away. To see the walkthrough again, open **Settings → OpenTube → Guided setup → Next**. Close the window to leave your preferences unchanged.
 
 The main settings page covers thumbnails, playback, automatic refresh, the notes folder, the capture shortcut and the dashboard layout. Choose **Advanced settings** for network limits, filters, drafts, cleanup, Bases and OpenMarks. On older versions of Obsidian, expand **Advanced settings** at the bottom of the page.
 
-### Where to find controls in 2.4.0
+### Where to find controls in 2.4.1
 
 - Choose **Paste video link → Play in Obsidian**. Start the video, click **Capture time**, write a thought and choose **Save note**.
 - On a card, use **Note** to create or open its Markdown note. The clock toggles **Watch Later**. Choose **…** for **Video details**, viewing status or OpenMarks when enabled.
@@ -27,7 +27,7 @@ The main settings page covers thumbnails, playback, automatic refresh, the notes
 
 ## Show YouTube thumbnails
 
-In 2.4.0, switch on **YouTube thumbnails** on the welcome screen or at the bottom of the video grid or list. This saves the choice immediately. Images come from `i.ytimg.com`. The switch starts off and works independently of automatic refresh.
+In 2.4.1, switch on **YouTube thumbnails** on the welcome screen or at the bottom of the video grid or list. This saves the choice immediately. Images come from `i.ytimg.com`. The switch starts off and works independently of automatic refresh.
 
 You can also open **Settings → OpenTube** and turn on **Load remote thumbnails**. Return to the dashboard and select a channel to see its videos. Press **V** if you’d like to switch from the list to the grid.
 
@@ -82,11 +82,9 @@ Choose **Select** and check the rows you want. **Loaded** selects the current pa
 
 Choose **Play with…** for one video or set **Default playback** to **Ask every time**. **Copy link** copies the public URL without opening a player.
 
-![Play with offers the default browser, DuckDuckGo for Mac, In Obsidian and Copy link](screenshots/players-240.jpg)
-
 Clicking a title or pressing **Enter** uses **Settings → OpenTube → Default playback**. The play button always opens the chooser. Select **In Obsidian** to load the preview, then press play to start. If YouTube blocks the embed, choose **Open in browser**.
 
-Use your signed-in browser for Premium. On macOS, **DuckDuckGo for Mac** sends the video URL to the installed DuckDuckGo app. Configure Duck Player there. Its settings don't apply to the embedded player. If the app can't open, choose a different player manually.
+Use your signed-in browser for Premium. For Duck Player, choose **Copy link** and paste it into DuckDuckGo. If DuckDuckGo is your default browser, choose **Default browser**. Version 2.4.1 changes the old Mac shortcut to **Ask every time**.
 
 ## Take notes
 
@@ -135,11 +133,11 @@ With Obsidian Bases available, choose **Open Obsidian Base** on the dashboard to
 
 ### Save a bookmark with OpenMarks
 
-To save the video URL as a bookmark, enable OpenMarks saving in **Settings → OpenTube → Advanced settings** (directly under **OpenTube** in 2.0.1) and press **B** on a video. **OpenMarks plugin only** requires the [Obsidian plugin](https://github.com/ExploitedBlackDuck/OpenMarks). **Auto** can save a standalone Markdown bookmark if the integration isn't available. OpenMarks doesn't automatically index that fallback folder.
+To save the video URL as a bookmark, enable OpenMarks saving in **Settings → OpenTube → Advanced settings** and press **B** on a video. **OpenMarks plugin only** requires the [Obsidian plugin](https://github.com/ExploitedBlackDuck/OpenMarks). **Auto** can save a standalone Markdown bookmark if the integration isn't available. OpenMarks doesn't automatically index that fallback folder.
 
 Open OpenMarks in the same vault and search for the video title. The bookmark points to the public video. The timestamp and your comments stay in the separate video note.
 
-In 2.4.0, choose **… → Remove bookmark…** or open **Video details**. **Clear saved status** keeps the file. Pressing **B** can find it again. **Delete bookmark file** removes the entire verified bookmark, including edits. Obsidian follows your deletion settings, which can allow permanent deletion. Check the displayed path first. An ordinary note containing the link only offers the first option. Your separate video note and watch history stay in place.
+In 2.4.1, choose **… → Remove bookmark…** or open **Video details**. **Clear saved status** keeps the file. Pressing **B** can find it again. **Delete bookmark file** removes the entire verified bookmark, including edits. Obsidian follows your deletion settings, which can allow permanent deletion. Check the displayed path first. An ordinary note containing the link only offers the first option. Your separate video note and watch history stay in place.
 
 OpenTube tracks moved or deleted bookmark files and checks for missing files when the vault opens. Back up bookmark files separately from the library JSON. Restoring JSON alone won't restore a missing file.
 
@@ -186,11 +184,11 @@ Before bulk edits, removals, cleanup and library merges, OpenTube verifies a rec
 
 ### Update through Community plugins
 
-After the release appears, open **Settings → Community plugins**. Choose **Check for updates** and update OpenTube. Verify the installed version. Open a channel and a linked note to check that your library carried over. Keep your backup because older versions can't read playlist subscriptions.
+Open **Settings → Community plugins**. Choose **Check for updates** and update OpenTube. Verify the installed version. Open a channel and a linked note to check that your library carried over. Keep your backup because older versions can't read playlist subscriptions.
 
 ### Update a manual installation
 
-1. Unzip the new test kit outside the vault. Close the vault before copying files.
+1. Download the three plugin files from the [2.4.1 release](https://github.com/ExploitedBlackDuck/obsidian-opentube/releases/tag/2.4.1). Close the vault before copying files.
 2. In the existing plugin folder, replace only `main.js`, `manifest.json` and `styles.css`. Keep `data.json` and the recovery files. Replacing the entire folder can erase them.
 3. Reopen the vault. Check the version in **Settings → Community plugins**. Open the dashboard and verify a channel, a viewing status and a linked note before discarding any backup.
 
@@ -268,7 +266,7 @@ If you're importing hundreds of subscriptions, export your current library first
 
 | Area | What to expect |
 | --- | --- |
-| Compatibility | OpenTube 2.4.0 is desktop only. The minimum is Obsidian 1.7.2. We checked its API declarations. The oldest desktop runtime we tested was 1.7.4. |
+| Compatibility | OpenTube 2.4.1 is desktop only. The minimum is Obsidian 1.7.2. We checked its API declarations. The oldest desktop runtime we tested was 1.7.4. |
 | Feeds | Public feeds show recent entries. They may overlap or miss older uploads. The experimental Shorts filter can differ from YouTube's Videos tab. |
 | Playback | Some creators restrict embedding. Use **Open in browser** and enter timestamps manually. OpenTube doesn't download videos or block ads. |
 | Notes | Save drafts before closing the vault. Recovery is optional and device-specific. A deleted YouTube video can leave a timestamp link that no longer plays. |

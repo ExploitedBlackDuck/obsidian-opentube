@@ -1,6 +1,6 @@
 # Report a security concern in OpenTube for Obsidian
 
-This policy covers the OpenTube 2.4.0 desktop candidate and the 2.0.1 desktop release in this repository. If you found a problem in an earlier build, include its version. The standalone Rust app and OpenMarks are separate projects.
+This policy covers the OpenTube 2.4.1 desktop release in this repository. If you found a problem in an earlier build, include its version. The standalone Rust app and OpenMarks are separate projects.
 
 **Keep vulnerability details out of public issues and pull requests.**
 
