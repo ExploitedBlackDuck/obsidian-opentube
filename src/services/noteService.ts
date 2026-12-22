@@ -1,6 +1,6 @@
 import { parseMoments } from "./moments";
 import { buildWatchUrl } from "../security/urlValidator";
-import { App, TFile, normalizePath } from "obsidian";
+import { App, TFile, TFolder, normalizePath } from "obsidian";
 import { Channel, OpenTubeSettings, VideoItem } from "../types/models";
 import {
   normalizeVaultPath,
@@ -158,11 +158,20 @@ export class ObsidianVaultAdapter implements VaultFileAdapter {
 
   async listMarkdownFiles(folderPath: string): Promise<string[]> {
     const prefix = normalizeVaultPath(folderPath);
-    return this.app.vault
-      .getMarkdownFiles()
-      .map((f) => f.path)
-      .filter((p) => !prefix || p.startsWith(`${prefix}/`))
-      .sort();
+    if (!prefix) return [];
+    const folder = this.app.vault.getAbstractFileByPath(prefix);
+    if (!(folder instanceof TFolder)) return [];
+    const pending = [...folder.children];
+    const paths: string[] = [];
+    while (pending.length) {
+      const entry = pending.pop();
+      if (entry instanceof TFolder) {
+        for (const child of entry.children) pending.push(child);
+      } else if (entry instanceof TFile && entry.extension.toLowerCase() === "md") {
+        paths.push(entry.path);
+      }
+    }
+    return paths.sort();
   }
 }
 
