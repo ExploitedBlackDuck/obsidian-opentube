@@ -1,8 +1,7 @@
 import { t } from "./i18n";
 import { captureLabel } from "./captureShortcut";
 import { reviewCleanup, privacy, setup } from "./tools";
-import { mobileBuild } from "../services/playback";
-import { App, Platform, PluginSettingTab, Setting } from "obsidian";
+import { App, PluginSettingTab, Setting } from "obsidian";
 import type OpenTubePlugin from "../main";
 import { OpenMarksMode, SortOrder, ViewMode } from "../types/models";
 
@@ -30,7 +29,9 @@ export class OpenTubeSettingTab extends PluginSettingTab {
 
 
   // Older hosts call display(). Newer hosts render and index the same rows.
-  display(): void {
+  display(): void { this.renderLegacy(); }
+
+  private renderLegacy(): void {
     this.containerEl.empty();
     const render = (parent: HTMLElement, row: Row) => {
       const setting = new Setting(parent).setName(row.name);
@@ -49,7 +50,7 @@ export class OpenTubeSettingTab extends PluginSettingTab {
 
   private redraw(tab: Omit<PluginSettingTab, "update"> & {update?: () => void} = this): void {
     if (typeof tab.update === "function") tab.update();
-    else this.display();
+    else this.renderLegacy();
   }
 
   getSettingDefinitions(): (Row | AdvancedPage)[] {
@@ -65,11 +66,11 @@ export class OpenTubeSettingTab extends PluginSettingTab {
     // Obsidian can reuse these definitions after the store replaces its settings.
     const settings = () => this.plugin.store.getSettings();
 
-    row(t("gettingStarted"), setting => setting
+    row(t("gettingStarted"), setting => void setting
       .addButton(b => b.setButtonText(t("guided")).onClick(() => setup(this.plugin, () => this.redraw())))
       .addButton(b => b.setButtonText(t("privacy")).onClick(() => privacy(this.plugin, () => this.redraw()))));
 
-    row(t("thumbnails"), setting => setting
+    row(t("thumbnails"), setting => void setting
       .addToggle((toggle) =>
         toggle.setValue(settings().loadRemoteThumbnails).onChange(async (val) => {
           await this.plugin.store.updateSettings({ loadRemoteThumbnails: val });
@@ -77,18 +78,16 @@ export class OpenTubeSettingTab extends PluginSettingTab {
       ),
       t("thumbnailHelp"));
 
-    row(t("defaultPlayback"), setting => setting
+    row(t("defaultPlayback"), setting => void setting
       .addDropdown(d => {
         d.addOption("ask",t("ask")).addOption("browser",t("defaultBrowser")).addOption("embedded",t("inApp"));
-        const mac = Platform.isMacOS && !mobileBuild;
-        if (mac) d.addOption("duckduckgo",t("duckMac"));
-        d.setValue(!mac && settings().playback === "duckduckgo" ? "ask" : settings().playback).onChange(async v => {
-          await this.plugin.store.updateSettings({playback:v === "ask" || v === "embedded" || v === "duckduckgo" ? v : "browser"});
+        d.setValue(settings().playback).onChange(async v => {
+          await this.plugin.store.updateSettings({playback:v === "ask" || v === "embedded" ? v : "browser"});
         });
       }),
       t("playHelp"));
 
-    row(t("autoRefresh"), setting => setting
+    row(t("autoRefresh"), setting => void setting
       .addToggle((toggle) =>
         toggle.setValue(settings().autoRefreshEnabled).onChange(async (val) => {
           await this.plugin.store.updateSettings({ autoRefreshEnabled: val });
@@ -97,7 +96,7 @@ export class OpenTubeSettingTab extends PluginSettingTab {
       ),
       t("autoHelp"));
 
-    row(t("notesFolder"), setting => setting
+    row(t("notesFolder"), setting => void setting
       .addText((text) =>
         text
           .setPlaceholder("OpenTube/Videos")
@@ -108,14 +107,14 @@ export class OpenTubeSettingTab extends PluginSettingTab {
       ),
       t("notesHelp"));
 
-    row(t("shortcut"), setting => setting.addDropdown(dropdown=>{
+    row(t("shortcut"), setting => void setting.addDropdown(dropdown=>{
       for (const key of ["Enter","Y","off"] as const) dropdown.addOption(key,captureLabel(key));
       dropdown.setValue(settings().captureKey).onChange(async key=>{
         if (key==="Enter" || key==="Y" || key==="off") await this.plugin.store.updateSettings({captureKey:key});
       });
     }), t("shortcutHelp"));
 
-    row(t("layout"), setting => setting
+    row(t("layout"), setting => void setting
       .addDropdown((dd) =>
         dd
           .addOption("grid", t("grid"))
@@ -130,30 +129,30 @@ export class OpenTubeSettingTab extends PluginSettingTab {
 
     rows = advanced;
 
-    row(t("playPrivacy"), setting => setting.setHeading());
+    row(t("playPrivacy"), setting => void setting.setHeading());
 
-    row(t("networkPrivacy"), setting => setting
+    row(t("networkPrivacy"), setting => void setting
       .setClass("opentube-privacy-box"),
       t("networkHelp"));
 
-    row(t("playOptions"), setting => setting.setClass("ot-playback-info"),
+    row(t("playOptions"), setting => void setting.setClass("ot-playback-info"),
       t("optionsHelp"));
 
-    row(t("networkLimits"), setting => setting.setHeading());
+    row(t("networkLimits"), setting => void setting.setHeading());
 
-    row(t("bothFeeds"), setting => setting
+    row(t("bothFeeds"), setting => void setting
       .addToggle(t => t.setValue(settings().dualFeed).onChange(async dualFeed => {
         await this.plugin.store.updateSettings({dualFeed});
       })),
       t("bothHelp"));
 
-    row(t("notify"), setting => setting
+    row(t("notify"), setting => void setting
       .addToggle(t => t.setValue(settings().notifyNew).onChange(async notifyNew => {
         await this.plugin.store.updateSettings({notifyNew});
       })),
       t("notifyHelp"));
 
-    row(t("interval"), setting => setting
+    row(t("interval"), setting => void setting
       .addText((text) =>
         text
           .setValue(String(settings().refreshIntervalMinutes))
@@ -167,7 +166,7 @@ export class OpenTubeSettingTab extends PluginSettingTab {
       ),
       t("intervalHelp"));
 
-    row(t("startup"), setting => setting
+    row(t("startup"), setting => void setting
       .addToggle((toggle) =>
         toggle.setValue(settings().refreshOnStartup).onChange(async (val) => {
           await this.plugin.store.updateSettings({ refreshOnStartup: val });
@@ -175,7 +174,7 @@ export class OpenTubeSettingTab extends PluginSettingTab {
       ),
       t("startupHelp"));
 
-    row(t("requestCap"), setting => setting
+    row(t("requestCap"), setting => void setting
       .addDropdown(d => {
         for (let n = 1; n <= 6; n++) d.addOption(String(n), String(n));
         d.setValue(String(settings().maxConcurrentRequests)).onChange(async value => {
@@ -185,7 +184,7 @@ export class OpenTubeSettingTab extends PluginSettingTab {
       }),
       t("capHelp"));
 
-    row(t("spacing"), setting => setting
+    row(t("spacing"), setting => void setting
       .addText((text) =>
         text
           .setValue(String(settings().minHostRequestIntervalMs))
@@ -201,9 +200,9 @@ export class OpenTubeSettingTab extends PluginSettingTab {
       ),
       t("spacingHelp"));
 
-    row(t("displayPrivacy"), setting => setting.setHeading());
+    row(t("displayPrivacy"), setting => void setting.setHeading());
 
-    row(t("sortOrder"), setting => setting
+    row(t("sortOrder"), setting => void setting
       .addDropdown((dd) =>
         dd
           .addOption("newest", t("newFirst"))
@@ -218,7 +217,7 @@ export class OpenTubeSettingTab extends PluginSettingTab {
           }),
       ));
 
-    row(t("excludeShorts"), setting => setting
+    row(t("excludeShorts"), setting => void setting
       .addToggle((toggle) =>
         toggle.setValue(settings().excludeShortsByDefault).onChange(async (val) => {
           await this.plugin.store.updateSettings({ excludeShortsByDefault: val });
@@ -226,10 +225,10 @@ export class OpenTubeSettingTab extends PluginSettingTab {
       ),
       t("excludeHelp"));
 
-    row(t("notesBases"), setting => setting.setHeading());
+    row(t("notesBases"), setting => void setting.setHeading());
 
     const drafts=this.plugin.drafts;
-    if (drafts?.available) row(t("recovery"), setting => setting
+    if (drafts?.available) row(t("recovery"), setting => void setting
       .addButton(button=>{
         const render=()=>button.setButtonText(drafts.enabled ? t("recoveryOff") : t("recoveryOn"));
         render();
@@ -239,7 +238,7 @@ export class OpenTubeSettingTab extends PluginSettingTab {
         });
       }), t("recoveryInfo"));
 
-    row(t("retention"), setting => setting
+    row(t("retention"), setting => void setting
       .addDropdown(d => {
         d.addOption("0",t("keepAll"));
         for (const days of [30,90,180,365]) d.addOption(String(days),days+t("days"));
@@ -249,7 +248,7 @@ export class OpenTubeSettingTab extends PluginSettingTab {
       }).addButton(b => b.setButtonText(t("cleanup")).onClick(() => reviewCleanup(this.plugin))),
       t("retentionHelp"));
 
-    row(t("basePath"), setting => setting
+    row(t("basePath"), setting => void setting
       .addText((text) =>
         text
           .setPlaceholder("OpenTube/OpenTube Videos.base")
@@ -267,16 +266,16 @@ export class OpenTubeSettingTab extends PluginSettingTab {
       ),
       t("baseHelp"));
 
-    row(t("includeDescription"), setting => setting
+    row(t("includeDescription"), setting => void setting
       .addToggle((toggle) =>
         toggle.setValue(settings().includeDescriptionInNote).onChange(async (val) => {
           await this.plugin.store.updateSettings({ includeDescriptionInNote: val });
         }),
       ));
 
-    row(t("openMarks"), setting => setting.setHeading());
+    row(t("openMarks"), setting => void setting.setHeading());
 
-    row(t("enableMarks"), setting => setting
+    row(t("enableMarks"), setting => void setting
       .addToggle((toggle) =>
         toggle.setValue(settings().openMarksEnabled).onChange(async (val) => {
           await this.plugin.store.updateSettings({ openMarksEnabled: val });
@@ -284,7 +283,7 @@ export class OpenTubeSettingTab extends PluginSettingTab {
       ),
       t("marksHelp"));
 
-    row(t("marksMode"), setting => setting
+    row(t("marksMode"), setting => void setting
       .addDropdown((dd) =>
         dd
           .addOption("auto", t("marksAuto"))
@@ -299,7 +298,7 @@ export class OpenTubeSettingTab extends PluginSettingTab {
       ),
       t("marksModeHelp"));
 
-    row(t("marksFolder"), setting => setting
+    row(t("marksFolder"), setting => void setting
       .addText((text) =>
         text
           .setPlaceholder("OpenMarks")
@@ -312,7 +311,7 @@ export class OpenTubeSettingTab extends PluginSettingTab {
       ),
       t("marksFolderHelp"));
 
-    row(t("marksTag"), setting => setting
+    row(t("marksTag"), setting => void setting
       .addText((text) =>
         text
           .setPlaceholder("openmarks")

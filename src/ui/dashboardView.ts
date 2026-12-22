@@ -5,12 +5,11 @@ import { sanitizeText } from "../security/sanitizer";
 import { openNote } from "./openNote";
 import { TranscriptModal, playerTranscript } from "./transcriptModal";
 import { captureControls } from "./capture";
-import { mobileBuild, openDuckBrowser } from "../services/playback";
 import { clock, formatOf } from "../services/videoFormat";
 import { buildWatchUrl, buildFallbackThumbnailUrl, validateThumbnailUrl } from "../security/urlValidator";
 import { firstNoteGuide, setup, shortcuts, privacy } from "./tools";
 import { HealthModal } from "./health";
-import { Menu, Modal, ItemView, Notice, Platform, Scope, TFile, WorkspaceLeaf, setIcon } from "obsidian";
+import { Menu, Modal, ItemView, Notice, Scope, TFile, WorkspaceLeaf, setIcon } from "obsidian";
 import type OpenTubePlugin from "../main";
 import {
   Channel,
@@ -235,7 +234,7 @@ export class OpenTubeDashboardView extends ItemView {
             const video = this.plugin.store.getVideo(vidId);
             const existingEl = this.cardElements.get(vidId);
             if (video && existingEl) {
-              const replacement = this.buildVideoItemElement(video);
+              const replacement = this.buildVideoItemElement(video, existingEl.parentElement ?? this.contentElArea);
               existingEl.replaceWith(replacement);
               this.cardElements.set(vidId, replacement);
             }
@@ -987,8 +986,7 @@ export class OpenTubeDashboardView extends ItemView {
     const slice = this.visibleVideos.slice(0, limit);
 
     for (const video of slice) {
-      const el = this.buildVideoItemElement(video);
-      container.appendChild(el);
+      const el = this.buildVideoItemElement(video, container);
       this.cardElements.set(video.id, el);
     }
 
@@ -1032,12 +1030,12 @@ export class OpenTubeDashboardView extends ItemView {
     });
   }
 
-  private buildVideoItemElement(video: VideoItem): HTMLElement {
+  private buildVideoItemElement(video: VideoItem, parent: HTMLElement = this.contentElArea): HTMLElement {
     const isGrid = this.controller.state.viewMode === "grid";
     const isSelected = this.controller.state.selectedVideoId === video.id;
     const settings = this.plugin.store.getSettings();
 
-    const item = this.contentElArea.ownerDocument.createDocumentFragment().createEl("article");
+    const item = parent.createEl("article");
     item.className = `opentube-video ${isGrid ? "is-grid" : "is-list"} status-${video.watchStatus}${isSelected ? " is-selected" : ""}`;
     item.dataset.videoId = video.id;
 
@@ -1371,9 +1369,6 @@ export class OpenTubeDashboardView extends ItemView {
       row.createSpan({ text: description });
     };
     option(t("defaultBrowser"), t("premium"), () => void this.openVideoOnYouTube(video));
-    if (Platform.isMacOS && !mobileBuild) {
-      option(t("duckMac"), t("duckHelp"), () => void this.openDuck(video));
-    }
     option(t("inApp"), t("embedInfo"), () => this.playEmbedded(video));
     option(t("copy"), t("copyHelp"), async () => {
       try {
@@ -1390,8 +1385,6 @@ export class OpenTubeDashboardView extends ItemView {
   private playDefault(video: VideoItem): void {
     const destination = this.plugin.store.getSettings().playback;
     if (destination === "ask") this.choosePlayer(video);
-    else if (destination === "duckduckgo" && (mobileBuild || !Platform.isMacOS)) this.choosePlayer(video);
-    else if (destination === "duckduckgo") void this.openDuck(video);
     else if (destination === "embedded") this.playEmbedded(video);
     else void this.openVideoOnYouTube(video);
   }
@@ -1441,20 +1434,6 @@ export class OpenTubeDashboardView extends ItemView {
     }
   }
 
-  private async openDuck(video: Pick<VideoItem,"id"|"title">): Promise<void> {
-    if (!Platform.isMacOS || mobileBuild) {
-      new Notice(t("macOnly"));
-      return;
-    }
-    try {
-      this.plugin.store.activity.record("duck");
-      await openDuckBrowser(video.id);
-      if (this.plugin.store.getVideo(video.id)) await this.plugin.store.recordVideoOpened(video.id);
-    } catch {
-      new Notice(t("duckError"));
-    }
-  }
-
   private playEmbedded(video: Pick<VideoItem,"id"|"title">): void {
       const modal = new Modal(this.app);
       this.plugin.store.activity.record("embed");
@@ -1475,10 +1454,6 @@ export class OpenTubeDashboardView extends ItemView {
         modal.close();
         void this.openVideoOnYouTube(video);
       });
-      if (Platform.isMacOS && !mobileBuild) playback.createEl("button",{text:t("duck")}).onclick = () => {
-        modal.close();
-        void this.openDuck(video);
-      };
       playback.createEl("button",{text:t("closePlayer")}).onclick = () => modal.close();
       modal.onClose = () => { dispose(); modal.contentEl.empty(); };
       modal.open();
