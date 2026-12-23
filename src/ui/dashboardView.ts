@@ -1,3 +1,4 @@
+import { CourseModal } from "./courseModal";
 import { RemoveBookmarkModal } from "./removeBookmark";
 import { actionMessage, statusLabel, formatMessage, uiLocale, t } from "./i18n";
 import { videoId } from "../services/transcripts";
@@ -668,6 +669,8 @@ export class OpenTubeDashboardView extends ItemView {
     });
     addBtn.addEventListener("click", () => this.openAddChannelModal());
 
+    actions.createEl("button", {cls:"opentube-btn", text:t("courses")})
+      .addEventListener("click", () => this.openCourses());
     const progress = this.refreshState.progress;
     const refreshBtn = actions.createEl("button", {
       cls: `opentube-btn${this.refreshState.isGlobalRefreshing ? " is-busy" : ""}`,
@@ -962,6 +965,7 @@ export class OpenTubeDashboardView extends ItemView {
       if (state === "welcome") {
         button(t("paste"), () => this.pasteVideo()).addClass("mod-cta");
         button(t("guided"), () => setup(this.plugin));
+        button(t("courses"), () => this.openCourses());
         button(t("addChannel"), () => this.openAddChannelModal());
         button(t("importLibrary"), () => new ImportExportModal(this.app, this.plugin.store).open());
         this.renderThumbnailChoice(empty, false);
@@ -1118,10 +1122,11 @@ export class OpenTubeDashboardView extends ItemView {
     const chBtn = metaRow.createEl("button", {
       cls: "opentube-channel-link",
       text: video.channelTitle,
-      attr: { title: formatMessage("filterChannel",{channel:video.channelTitle}) },
+      attr: { title: video.courseOrigin ? t("courses") : formatMessage("filterChannel",{channel:video.channelTitle}) },
     });
     chBtn.addEventListener("click", (evt) => {
       evt.stopPropagation();
+      if (video.courseOrigin) return this.openCourses();
       this.controller.selectChannel(this.plugin.store.getChannel(video.channelId) ? video.channelId : video.playlistIds?.[0] ?? video.channelId);
       this.renderAll();
     });
@@ -1129,7 +1134,7 @@ export class OpenTubeDashboardView extends ItemView {
     metaRow.createSpan({ cls: "opentube-dot", text: "•" });
     metaRow.createSpan({
       cls: "opentube-date",
-      text: formatShortDate(video.publishedAt),
+      text: (video.courseOrigin ? t("courseImported")+" " : "") + formatShortDate(video.publishedAt),
       attr: { title: new Date(video.publishedAt).toLocaleString() },
     });
 
@@ -1341,6 +1346,13 @@ export class OpenTubeDashboardView extends ItemView {
   }
 
   // ---------- Actions ----------
+
+  private openCourses(): void {
+    new CourseModal(this.app, this.plugin.store, id => {
+      const video = this.plugin.store.getVideo(id);
+      if (video) this.playDefault(video);
+    }).open();
+  }
 
   private openAddChannelModal(): void {
     new AddChannelModal(

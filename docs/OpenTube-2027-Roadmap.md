@@ -1,6 +1,6 @@
 # OpenTube for Obsidian | 2027 roadmap
 
-Updated December 21, 2026 · Baseline 2.4.1 · OffByDefault Security Labs
+Updated December 23, 2026 · Baseline 2.4.1 · OffByDefault Security Labs
 
 **Capture a thought while the video is playing and find that moment again later.** Keep the result readable in an existing vault without OpenTube. This plan covers the Obsidian plugin only. The Rust application has its own release cycle.
 
@@ -10,7 +10,7 @@ The iPad beta has its own plugin ID. Keep it separate from the 2.4.1 desktop rel
 
 **Goal.** A student can paste a public video link, watch in Obsidian, capture a thought with a timestamp, close the vault and return to that moment from one Markdown note.
 
-**December 20 baseline.** We compiled a separate mobile build from the 2.4.0 source. Type checking passed. The bundle listed only Obsidian as an external dependency. Simulated startup, draft restart and nine interface checks passed. The Mac couldn't connect to CoreSimulator. We haven't verified a physical iPad. The generated manifest still uses the desktop ID and version. Keep this build internal.
+**December 22 update.** The private 2.5.0-beta.11 kit uses the separate plugin ID `opentube-ipad-beta`. Mac checks passed in native Obsidian and Safari. Installation, playback, touch editing and recovery still need verification on a physical iPad. Keep the beta in a disposable vault with sync off.
 
 ### Before inviting testers
 
@@ -21,6 +21,14 @@ The iPad beta has its own plugin ID. Keep it separate from the 2.4.1 desktop rel
 5. **Run a small pilot.** Invite three to five volunteers across two iPad sizes after an internal device pass. Provide a short installation and removal guide, a public sample link and a feedback form. Collect only build numbers, iPad model, iPadOS and Obsidian versions, orientation, keyboard type, expected and actual results. Ask for a second check the next day. Omit private notes, histories and backups.
 
 Leave Android validation, account sync, collection changes and desktop download tools outside the initial iPad beta. Expand device support only after testing each platform.
+
+## Study and lecture feedback · December 22
+
+Two Reddit readers mentioned study videos and lectures. An 11-inch iPad Pro owner offered to test. These comments suggest a workflow to test. We haven't established demand for a separate study mode.
+
+- **First iPad session.** Use a public sample and synthetic notes. Seek to three moments and compare captured times within one second. Rotate the screen, switch apps and return to the draft. Tap Save twice and check for one entry. Reopen the vault and follow the link back to the right moment. Stop on a crash, lost text, a duplicate or a wrong timestamp.
+- **Follow-up.** Ask whether the tester could find the explanation the next day and what slowed them down. Ask about PocketTube separately. Keep personal exports and lecture recordings out of the first test.
+- **Available in 2.4.1.** Readers can [search imported transcripts across videos](TRANSCRIPTS.md#find-a-word-across-videos), [import YouTube subscriptions from Google Takeout](GUIDE.md#bring-your-youtube-subscriptions-into-opentube) and try the experimental one-time PocketTube import. Automatic caption downloads remain a desktop experiment.
 
 ## Where we are
 
@@ -47,12 +55,25 @@ These windows guide development. They aren't release commitments. The version nu
 | Window | Milestone | Result a tester should see |
 | --- | --- | --- |
 | First after 2.4.1 | iPad beta · highest priority | Install in an isolated vault, capture by touch and reopen the saved moment on a real iPad |
+| January | Desktop · Full public playlist import | Import older lessons in playlist order and resume a course without losing notes or watched status |
 | Q1 | Desktop follow-up · Take notes on one video | Start from a link, save a timestamp, reopen the same note and recover an unfinished draft |
 | Q2 | 2.5.0 · Organize, review and cite | Filter videos, put a channel in several collections, download timed captions with optional yt-dlp and quote a passage |
+| Q2 | Lecture review experiment | Find a passage in one course and return to the saved explanation the next day |
 | Q2–Q4 | German localization | Use the core workflow in German, with English fallback and unchanged vault files |
 | Q3 | PocketTube import and optional sync | Import a backup once or opt in to ongoing updates from PocketTube to OpenTube |
 | Q3 | 2.6 · Keep a local copy | Attach an existing video and play it offline at the right timestamp |
 | Q4 | 2.7 · Work across devices | Repeat the workflow on tested tablets and desktops, including a vault missing its local media |
+
+### January · Import a public playlist as a course
+
+A reader wants to study older courses that extend beyond the roughly 15 videos in a public feed. Keep **Follow playlist** for recent updates. Add **Import full playlist** for a one-time import from a public playlist URL.
+
+- Preview the lesson list in playlist order before saving. Include all available pages without requiring sign-in or a Google API key. Flag unavailable lessons and clearly label incomplete results.
+- Show watched progress and let the reader resume at the first unwatched lesson. Keep intentional repeats in order while sharing the same video's notes and watched status across playlists.
+- Reimport without duplicating entries. Preserve notes and progress when lessons move or disappear. Cancellation or a failed fetch must leave the existing library intact.
+- Before release, test 15, 16 and 101 entries, including repeated videos, unavailable lessons and an interrupted import. Verify a real public course against its original order in a disposable Obsidian vault. Reopen the vault, confirm progress and notes, and investigate any crash before shipping.
+
+**December 23 development checkpoint.** The [direct importer](COURSES.md) saved all 35 MIT lectures and 158 Python tutorials in order inside Obsidian 1.16.2. Both courses survived a reload. No key or helper was needed. Native reimport, note preservation and extended stability testing remain open. The optional Google API route has only been tested with simulated responses.
 
 ### Q1 · Take notes on one video
 
@@ -72,6 +93,12 @@ For release, give five new testers a public link and no walkthrough. Aim for fou
 - Evaluate an optional recipe template for cooking videos. Include ingredients and quantities, timestamped steps, and space for substitutions and personal adjustments. Test whether someone can jump straight to a technique, then reopen the same Markdown note after cooking to record what worked.
 
 Before release, confirm a tester can find a quotation, cite it once and return to its source. Disable OpenTube and confirm the quotation, citation and link remain readable.
+
+#### Q2 · Test lecture review
+
+1. **Try a lightweight lecture template.** Compare the existing editor with optional Markdown prompts for a key idea, a timestamped example and an open question. Keep the default editor unchanged. Check that the note remains readable with OpenTube disabled.
+2. **Test course filters.** Put the same phrase in two courses using synthetic transcripts. Search one collection and confirm only its matches appear. Clear the filter to recover both courses. Open a timed match and verify that the draft survives. Keep untimed results readable without inventing timestamps.
+3. **Decide after testing.** Ask which approach made it easier to find the explanation the next day. Only pursue a separate study mode if the existing controls and optional template leave a specific gap.
 
 #### 2.5.0 · Select videos and organize channels
 
@@ -126,6 +153,10 @@ The initial parser uses the named channel arrays and `ysc_settings.sub_groups` s
 A reader wants new YouTube subscriptions to appear automatically. Takeout is a snapshot. Keep manual reimport available and evaluate a separate opt-in, read-only connection. Document permissions, revocation and local storage before implementation. Keep the core plugin usable without an account or API key.
 
 Preview additions and ask before removing any channel. Verify that repeated updates, disconnects and partial responses preserve local collections, notes and watch history. Test independently of PocketTube sync and ordinary video refreshes.
+
+### Q3 · Evaluate standalone local lectures
+
+A reader asked about local files. Confirm the file type and whether they need a YouTube link before committing to support. Explore opening a user-owned lecture from the vault without a YouTube ID. Test offline capture, reopening a timestamp and relinking a moved recording without losing notes. Keep this separate from linking a backup to an existing YouTube video.
 
 ### Q3 · Preserve access when a video disappears
 

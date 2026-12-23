@@ -68,6 +68,8 @@ export interface Channel {
 }
 
 export interface VideoItem {
+  // A local lesson can precede discovery of its actual uploader.
+  courseOrigin?: string;
   playlistIds?: string[];
   id: VideoId;
   channelId: ChannelId;
@@ -118,6 +120,7 @@ export interface OpenTubeSettings extends RateLimitConfig {
 }
 
 export interface OpenTubeData {
+  courses?: Record<string, import("../services/courses").Course>;
   savedSearches: import("../storage/searches").SavedSearch[];
   schemaVersion: number;
   settings: OpenTubeSettings;

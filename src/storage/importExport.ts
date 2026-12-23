@@ -95,6 +95,10 @@ function parseBackup(raw: string): OpenTubeData {
       throw new Error("Invalid records in "+group+". Import stopped.");
     }
   }
+  if (data.courses !== undefined && (!record(data.courses) ||
+      Object.keys(data.courses).length !== Object.keys(normalized.courses ?? {}).length)) {
+    throw Error("Invalid course data. Import stopped.");
+  }
   if (data.savedSearches !== undefined && (!Array.isArray(data.savedSearches) ||
       data.savedSearches.length !== normalized.savedSearches.length)) throw new Error("Invalid saved searches.");
   return normalized;

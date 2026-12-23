@@ -1,6 +1,7 @@
 // Only fixed categories and aggregate counts. Never retain URLs or request headers.
 export const activityLabels = {
   feed: "YouTube feed requests",
+  playlist: "Public playlist page requests",
   lookup: "YouTube channel lookups",
   api: "Google Data API requests",
   image: "Thumbnail loads (including cache hits)",

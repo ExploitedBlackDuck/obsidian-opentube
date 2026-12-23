@@ -185,6 +185,9 @@ const MANAGED_FRONTMATTER_KEYS = new Set([
   "thumbnail",
   "published",
   "published_at",
+  "opentube_course",
+  "opentube_playlist_id",
+  "opentube_imported_at",
   "status",
   "watch_later",
   "collection",
@@ -217,8 +220,8 @@ export function buildManagedFrontmatterLines(
     `type: youtube-video`,
     `video_id: ${yamlQuote(video.id)}`,
     `title: ${yamlQuote(video.title)}`,
-    `channel: ${yamlQuote(video.channelTitle)}`,
-    `channel_id: ${yamlQuote(video.channelId)}`,
+    video.courseOrigin ? `opentube_course: ${yamlQuote(video.channelTitle)}` : `channel: ${yamlQuote(video.channelTitle)}`,
+    video.courseOrigin ? `opentube_playlist_id: ${yamlQuote(video.courseOrigin)}` : `channel_id: ${yamlQuote(video.channelId)}`,
     `url: ${yamlQuote(video.url)}`,
   ];
 
@@ -226,8 +229,12 @@ export function buildManagedFrontmatterLines(
     lines.push(`thumbnail: ${yamlQuote(video.thumbnailUrl)}`);
   }
 
-  lines.push(`published: ${formatIsoDate(video.publishedAt)}`);
-  lines.push(`published_at: ${yamlQuote(video.publishedAt)}`);
+  if (video.courseOrigin) {
+    lines.push(`opentube_imported_at: ${yamlQuote(video.discoveredAt)}`);
+  } else {
+    lines.push(`published: ${formatIsoDate(video.publishedAt)}`);
+    lines.push(`published_at: ${yamlQuote(video.publishedAt)}`);
+  }
   lines.push(`status: ${video.watchStatus}`);
   lines.push(`watch_later: ${video.watchLater ? "true" : "false"}`);
 
@@ -310,8 +317,8 @@ export function buildInitialVideoNoteBody(
   const lines: string[] = [
     `# ${markdownLiteral(video.title)}`,
     "",
-    `- **Channel**: ${markdownLiteral(video.channelTitle)}`,
-    `- **Published**: ${pubDate}`,
+    `- **${video.courseOrigin ? "Course" : "Channel"}**: ${markdownLiteral(video.channelTitle)}`,
+    `- **${video.courseOrigin ? "Imported" : "Published"}**: ${pubDate}`,
     `- **Watch on YouTube**: [Open video](${video.url})`,
     "",
   ];

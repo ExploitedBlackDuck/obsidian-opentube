@@ -1,5 +1,7 @@
 # OpenTube for Obsidian
 
+> **2.5.0-beta.1 for desktop** adds [full playlist imports](docs/COURSES.md). Try it in a disposable vault. The stable release is 2.4.1.
+
 **Watch a video. Capture a moment. Save your knowledge.**
 
 OpenTube works inside your existing Obsidian vault. A timestamp in your Markdown note takes you back to the moment you wanted to remember. Your notes stay readable even if you remove the plugin. You don't need a Google account or API key.
