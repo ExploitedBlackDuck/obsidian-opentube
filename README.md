@@ -1,6 +1,6 @@
 # OpenTube for Obsidian
 
-> **2.5.0-beta.1 for desktop** adds [full playlist imports](docs/COURSES.md). Try it in a disposable vault. The stable release is 2.4.1.
+> **2.5.0-beta.2 for desktop** is a development build. Try [course imports](docs/COURSES.md) in a separate test vault. The stable release is 2.4.1.
 
 **Watch a video. Capture a moment. Save your knowledge.**
 

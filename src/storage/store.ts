@@ -1,4 +1,4 @@
-import { parseCourse, type Course } from "../services/courses";
+import { requireReplacementCount, validateCourse, type Course } from "../services/courses";
 import { Activity } from "../network/activity";
 import { eligible } from "./retention";
 import type { Recovery } from "./recovery";
@@ -28,7 +28,7 @@ import {
   isValidVideoId,
   validateThumbnailUrl,
 } from "../security/urlValidator";
-import { sanitizeMultilineText, sanitizeText } from "../security/sanitizer";
+import { checkedPath, sanitizeMultilineText, sanitizeText } from "../security/sanitizer";
 
 export interface StorageAdapter {
   load(): Promise<unknown>;
@@ -361,7 +361,14 @@ export function normalizePersistedData(raw: unknown): OpenTubeData {
           typeof v.watchLaterAddedAt === "string" ? v.watchLaterAddedAt : undefined,
         statusUpdatedAt: typeof v.statusUpdatedAt === "string" ? v.statusUpdatedAt : undefined,
         lastOpenedAt: typeof v.lastOpenedAt === "string" ? v.lastOpenedAt : undefined,
-        notePath: typeof v.notePath === "string" ? v.notePath : undefined,
+        notePath: (() => {
+          if (typeof v.notePath !== "string" || !v.notePath.trim()) return undefined;
+          try {
+            return checkedPath(v.notePath.trim(), ".md");
+          } catch {
+            return undefined;
+          }
+        })(),
         savedToOpenMarks: Boolean(v.savedToOpenMarks),
         openMarksRef: typeof v.openMarksRef === "string" ? v.openMarksRef : undefined,
       };
@@ -372,7 +379,7 @@ export function normalizePersistedData(raw: unknown): OpenTubeData {
     for (const [id, raw] of Object.entries(obj.courses)) {
       if (!isPlaylist(id)) continue;
       try {
-        const course = parseCourse(JSON.stringify(raw));
+        const course = validateCourse(raw);
         if (course.id === id && course.entries.every(e => !e.id || data.videos[e.id])) {
           (data.courses ??= {})[id] = course;
         }
@@ -434,21 +441,65 @@ export class OpenTubeStore {
   }
 
   async importCourse(input: Course): Promise<void> {
-    const course = parseCourse(JSON.stringify(input));
+    const course = validateCourse(input);
+    const existingCourse = this.data.courses?.[course.id];
+    if (existingCourse) requireReplacementCount(input);
+    if (
+      existingCourse &&
+      existingCourse.title !== existingCourse.id &&
+      course.title === course.id
+    ) {
+      course.title = existingCourse.title;
+    }
     await this.checkpoint();
+    if (this.data.courses?.[course.id]) requireReplacementCount(input);
     const now = new Date().toISOString();
+    const seenLessons = new Set<string>();
     for (const {id, title} of course.entries) {
-      if (!id || this.data.videos[id]) continue;
-      this.data.videos[id] = {
-        id, title, url: buildWatchUrl(id), channelId: "", channelTitle: course.title, courseOrigin: course.id,
-        description: "", publishedAt: now, discoveredAt: now, lastSeenInFeedAt: now,
-        inLatestFeed: false, watchStatus: "unwatched", watchLater: false,
-      };
+      if (!id) continue;
+      const existingVideo = this.data.videos[id];
+      if (!existingVideo) {
+        seenLessons.add(id);
+        this.data.videos[id] = {
+          id, title, url: buildWatchUrl(id), channelId: "", channelTitle: course.title, courseOrigin: course.id,
+          description: "", publishedAt: now, discoveredAt: now, lastSeenInFeedAt: now,
+          inLatestFeed: false, watchStatus: "unwatched", watchLater: false,
+        };
+        continue;
+      }
+      if (!seenLessons.has(id) && !existingVideo.channelId && existingVideo.courseOrigin) {
+        if (title && (title !== id || !existingVideo.title)) {
+          existingVideo.title = title;
+          seenLessons.add(id);
+        }
+        if (existingVideo.courseOrigin === course.id) {
+          existingVideo.channelTitle = course.title;
+        }
+      }
     }
     (this.data.courses ??= {})[course.id] = course;
     await this.scheduleSave();
     this.emit({kinds:new Set(["all"])});
     if (this.hasSaveError) throw Error("Course changes are in memory. Retry save before closing Obsidian.");
+  }
+
+  async removeCourse(courseId: string): Promise<boolean> {
+    const id = courseId.trim();
+    if (!this.data.courses?.[id]) return false;
+    await this.checkpoint();
+    const target = this.data.courses?.[id];
+    if (!target) return false;
+    delete this.data.courses[id];
+    await this.scheduleSave();
+    if (this.hasSaveError) {
+      if (!this.data.courses?.[id]) {
+        (this.data.courses ??= {})[id] = target;
+      }
+      this.emit({kinds:new Set(["all"])});
+      throw Error("Unable to save course removal. Check storage space and permissions, then try again.");
+    }
+    this.emit({kinds:new Set(["all"])});
+    return true;
   }
 
   cleanupCandidates(now = Date.now()) {
@@ -1254,12 +1305,21 @@ export class OpenTubeStore {
    */
   async mergeImportedData(
     incoming: OpenTubeData,
-    options: { validatePreview?: () => void; overwriteExistingStatus?: boolean; keepExistingCollections?: boolean; importSettings?: boolean } = {},
+    options: {
+      validatePreview?: () => void;
+      overwriteExistingStatus?: boolean;
+      restoreCourseOrder?: boolean;
+      keepExistingCollections?: boolean;
+      importSettings?: boolean;
+    } = {},
   ): Promise<{
     collectionsAdded: number;
     channelsAdded: number;
     videosAdded: number;
     videosSkippedDuplicate: number;
+    coursesAdded: number;
+    coursesRestored: number;
+    notesRestored: number;
   }> {
     options.validatePreview?.();
     await this.checkpoint();
@@ -1269,6 +1329,9 @@ export class OpenTubeStore {
     let channelsAdded = 0;
     let videosAdded = 0;
     let videosSkippedDuplicate = 0;
+    let coursesAdded = 0;
+    let coursesRestored = 0;
+    let notesRestored = 0;
 
     if (options.importSettings) {
       this.data.settings = sanitizeSettings(incoming.settings);
@@ -1341,6 +1404,10 @@ export class OpenTubeStore {
         videosAdded += 1;
       } else {
         if (vid.playlistIds) existing.playlistIds = [...new Set([...(existing.playlistIds ?? []), ...vid.playlistIds])];
+        if (!existing.notePath && vid.notePath) {
+          existing.notePath = vid.notePath;
+          notesRestored += 1;
+        }
         videosSkippedDuplicate += 1;
         if (options.overwriteExistingStatus) {
           existing.watchStatus = vid.watchStatus;
@@ -1352,8 +1419,27 @@ export class OpenTubeStore {
     }
 
     for (const course of Object.values(incoming.courses ?? {})) {
-      if (!isPlaylist(course.id) || this.data.courses?.[course.id]) continue;
-      (this.data.courses ??= {})[course.id] = structuredClone(course);
+      if (!isPlaylist(course.id)) continue;
+      const validated = validateCourse(course);
+      if (!validated.entries.every((e) => !e.id || Boolean(this.data.videos[e.id]))) {
+        continue;
+      }
+      const existingCourse = this.data.courses?.[validated.id];
+      if (!existingCourse) {
+        (this.data.courses ??= {})[validated.id] = validated;
+        coursesAdded += 1;
+      } else if (
+        options.restoreCourseOrder &&
+        JSON.stringify(existingCourse.entries) !== JSON.stringify(validated.entries)
+      ) {
+        const preservedTitle = existingCourse.title;
+        (this.data.courses ??= {})[validated.id] = {
+          id: validated.id,
+          title: preservedTitle || validated.title,
+          entries: validated.entries,
+        };
+        coursesRestored += 1;
+      }
     }
     await this.scheduleSave();
     this.emit({ kinds: new Set<StoreChangeKind>(["all"]) });
@@ -1363,6 +1449,9 @@ export class OpenTubeStore {
       channelsAdded,
       videosAdded,
       videosSkippedDuplicate,
+      coursesAdded,
+      coursesRestored,
+      notesRestored,
     };
   }
 }

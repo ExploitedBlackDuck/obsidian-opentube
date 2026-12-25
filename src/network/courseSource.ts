@@ -1,5 +1,8 @@
-import { isPlaylist, isValidVideoId, parseChannelInput } from "../security/urlValidator";
-import { sanitizeText } from "../security/sanitizer";
+import { isPlaylist, parseChannelInput } from "../security/urlValidator";
+import {
+  MAX_COURSE_ENTRIES,
+  resolveLessonSlot,
+} from "../services/courseRules";
 import type { Activity } from "./activity";
 
 interface Page {
@@ -35,7 +38,7 @@ export async function fetchCourseSource(input: string, key: string, signal: Abor
     const page = await response.json() as Page;
     if (signal.aborted) throw Error("Import cancelled.");
     const count = page?.pageInfo?.totalResults;
-    if (typeof count === "number" && count > 5000) throw Error("Import up to 5,000 lessons at a time.");
+    if (typeof count === "number" && count > MAX_COURSE_ENTRIES) throw Error("Import up to 5,000 lessons at a time.");
     if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 1 ||
         (total !== undefined && count !== total) || !Array.isArray(page.items) ||
         !page.items.length || page.items.length > 50) throw Error(incomplete);
@@ -43,12 +46,33 @@ export async function fetchCourseSource(input: string, key: string, signal: Abor
     for (const item of page.items) {
       const info = item?.snippet;
       if (info?.playlistId !== id || info.position !== entries.length || entries.length >= total) throw Error(incomplete);
-      const video = info.resourceId?.videoId;
-      const title = sanitizeText(typeof info.title === "string" ? info.title : "");
-      const available = typeof video === "string" && isValidVideoId(video) &&
-        item.status?.privacyStatus !== "private" && !/^(private|deleted) video$/i.test(title);
-      entries.push({id:available ? video : null, title:title || (available ? video : "Unavailable lesson"),
-        availability:available ? "public" : "private"});
+      const rawVideo = info.resourceId?.videoId;
+      const rawPrivacy =
+        typeof item.status?.privacyStatus === "string"
+          ? item.status.privacyStatus.trim()
+          : undefined;
+      const effectiveStatus =
+        rawPrivacy === "privacyStatusUnspecified" ? undefined : rawPrivacy;
+      let slot: { id: string | null; title: string };
+      try {
+        slot = resolveLessonSlot({
+          rawId: rawVideo ?? null,
+          rawTitle: typeof info.title === "string" ? info.title : "",
+          status: effectiveStatus,
+          allowExplicitNullId: false,
+        });
+      } catch {
+        throw Error(incomplete);
+      }
+      entries.push({
+        id: slot.id,
+        title: slot.title,
+        availability: slot.id
+          ? effectiveStatus?.toLowerCase() === "unlisted"
+            ? "unlisted"
+            : "public"
+          : "private",
+      });
     }
     const next = page.nextPageToken ?? "";
     if (typeof next !== "string" || next.length > 2048 || tokens.has(next) ||
@@ -56,5 +80,5 @@ export async function fetchCourseSource(input: string, key: string, signal: Abor
     tokens.add(next);
     token = next;
   } while (token);
-  return {id, title:id, entries};
+  return {id, title:id, playlist_count:entries.length, entries};
 }

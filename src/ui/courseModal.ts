@@ -1,12 +1,23 @@
-import { fetchPublicPlaylist } from "../network/publicPlaylist";
-import { playlistTransport } from "../network/playlistTransport";
 import { App, Modal, Notice } from "obsidian";
 import { fetchCourseSource } from "../network/courseSource";
+import { playlistTransport } from "../network/playlistTransport";
+import { fetchPublicPlaylist } from "../network/publicPlaylist";
 import { sanitizeText } from "../security/sanitizer";
-import { Course, courseProgress, parseCourse } from "../services/courses";
+import {
+  MAX_COURSE_JSON_LENGTH,
+  MAX_COURSE_TITLE_LENGTH,
+} from "../services/courseRules";
+import {
+  Course,
+  courseProgress,
+  requireReplacementCount,
+  parseCourse,
+  validateCourse,
+} from "../services/courses";
 import type { OpenTubeStore } from "../storage/store";
 
 const INITIAL_LESSON_LIMIT = 200;
+const API_IMPORT_TOTAL_TIMEOUT_MS = 60_000;
 
 export class CourseModal extends Modal {
   private inputRevision = 0;
@@ -15,6 +26,7 @@ export class CourseModal extends Modal {
   private previewLimit = INITIAL_LESSON_LIMIT;
 
   private selectedCourseId: string | null = null;
+  private confirmingRemoveId: string | null = null;
   private courseLessonLimit = INITIAL_LESSON_LIMIT;
 
   private jsonText = "";
@@ -24,7 +36,9 @@ export class CourseModal extends Modal {
   private statusIsError = false;
   private fetching = false;
   private saving = false;
+  private removing = false;
   private closed = false;
+  private suppressStoreRender = false;
 
   private activeController: AbortController | null = null;
   private unsubStore: (() => void) | null = null;
@@ -37,6 +51,16 @@ export class CourseModal extends Modal {
   private previewEl: HTMLElement | null = null;
   private coursesEl: HTMLElement | null = null;
 
+  // Retained preview DOM nodes so watched-state updates never recreate or blur the title editor
+  private renderedPreviewRef: Course | null = null;
+  private previewHeadingEl: HTMLElement | null = null;
+  private previewTitleInputEl: HTMLInputElement | null = null;
+  private previewSummaryEl: HTMLElement | null = null;
+  private previewListEl: HTMLElement | null = null;
+  private previewMoreWrapEl: HTMLElement | null = null;
+  private previewSaveBtn: HTMLButtonElement | null = null;
+  private previewDiscardBtn: HTMLButtonElement | null = null;
+
   constructor(
     app: App,
     private readonly store: OpenTubeStore,
@@ -47,6 +71,7 @@ export class CourseModal extends Modal {
 
   onOpen(): void {
     this.closed = false;
+    this.renderedPreviewRef = null;
     const { contentEl } = this;
     contentEl.empty();
     contentEl.addClass("opentube-modal");
@@ -57,14 +82,16 @@ export class CourseModal extends Modal {
       text: "Import a full playlist from a local export or public playlist URL, preview lessons in order, and track shared progress.",
     });
 
-    const importPanel = contentEl.createEl("details", {cls:"ot-course-import"});
+    const importPanel = contentEl.createEl("details", { cls: "ot-course-import" });
     importPanel.open = this.store.listCourses().length === 0;
-    importPanel.createEl("summary", {text:"Import full playlist"});
+    importPanel.createEl("summary", { text: "Import full playlist" });
     const importBox = importPanel.createDiv();
 
     const urlDetails = importBox.createDiv({ cls: "ot-course-url-import" });
     urlDetails.createEl("h3", { text: "Public playlist URL" });
-    urlDetails.createEl("p", {text:"Paste a YouTube playlist link. Preview contacts YouTube for lesson titles and order. No key is needed."});
+    urlDetails.createEl("p", {
+      text: "Paste a YouTube playlist link. Preview contacts YouTube for lesson titles and order. No key is needed.",
+    });
     const urlInput = urlDetails.createEl("input", {
       type: "text",
       attr: {
@@ -74,14 +101,18 @@ export class CourseModal extends Modal {
     });
     urlInput.value = this.urlText;
     urlInput.addEventListener("input", () => {
-      this.inputRevision++;
+      this.inputRevision += 1;
       this.urlText = urlInput.value;
-      if (!this.saving && (this.fetching || this.preview)) this.handleCancel();
+      if (!this.saving && (this.fetching || this.preview)) {
+        this.handleCancel();
+      }
     });
 
     const advanced = urlDetails.createEl("details");
-    advanced.createEl("summary",{text:"Optional Google API key"});
-    advanced.createEl("p",{text:"If supplied, the key and playlist ID go to Google instead. OpenTube doesn't save your key."});
+    advanced.createEl("summary", { text: "Optional Google API key" });
+    advanced.createEl("p", {
+      text: "If supplied, the key and playlist ID go to Google instead. OpenTube doesn't save your key.",
+    });
     const keyInput = advanced.createEl("input", {
       type: "password",
       attr: {
@@ -114,27 +145,42 @@ export class CourseModal extends Modal {
     this.cancelBtn = cancelBtn;
 
     const localPanel = importBox.createEl("details");
-    localPanel.createEl("summary", {text:"Import a local JSON file instead"});
-    localPanel.createEl("p", {text:"Choose a yt-dlp playlist export or paste its contents. This option works offline."});
-    const file = localPanel.createEl("input", {type:"file", attr:{accept:".json,application/json","aria-label":"Choose playlist JSON"}});
+    localPanel.createEl("summary", { text: "Import a local JSON file instead" });
+    localPanel.createEl("p", {
+      text: "Choose a yt-dlp playlist export or paste its contents. This option works offline.",
+    });
+    const file = localPanel.createEl("input", {
+      type: "file",
+      attr: {
+        accept: ".json,application/json",
+        "aria-label": "Choose playlist JSON",
+      },
+    });
     file.addEventListener("change", () => {
       const selected = file.files?.[0];
       if (!selected || this.saving) return;
       file.value = "";
       this.handleCancel();
       const revision = ++this.inputRevision;
-      if (selected.size > 8_000_000) {
+      if (selected.size > MAX_COURSE_JSON_LENGTH) {
         this.setStatus("Choose a file under 8 MB.", true);
         return;
       }
-      void selected.text().then(raw => {
-        if (this.closed || this.inputRevision !== revision || this.saving) return;
-        jsonArea.value = raw;
-        this.handlePreviewJson();
-      }).catch(() => {
-        if (!this.closed && this.inputRevision === revision) this.setStatus("Couldn't read the file.", true);
-      });
+      void selected
+        .text()
+        .then((raw) => {
+          if (this.closed || this.inputRevision !== revision || this.saving) return;
+          jsonArea.value = raw;
+          this.jsonText = raw;
+          this.handlePreviewJson();
+        })
+        .catch(() => {
+          if (!this.closed && this.inputRevision === revision) {
+            this.setStatus("Couldn't read the file.", true);
+          }
+        });
     });
+
     const jsonArea = localPanel.createEl("textarea", {
       cls: "opentube-import-textarea",
       attr: {
@@ -145,7 +191,7 @@ export class CourseModal extends Modal {
     });
     jsonArea.value = this.jsonText;
     jsonArea.addEventListener("input", () => {
-      this.inputRevision++;
+      this.inputRevision += 1;
       this.jsonText = jsonArea.value;
       if (this.fetching || this.preview) {
         this.abortFetch();
@@ -176,8 +222,11 @@ export class CourseModal extends Modal {
     this.coursesEl = contentEl.createDiv({ cls: "ot-courses-saved" });
 
     if (typeof this.store.subscribe === "function") {
-      this.unsubStore = this.store.subscribe(() => {
-        if (this.closed) return;
+      this.unsubStore = this.store.subscribe((event) => {
+        if (this.closed || this.suppressStoreRender) return;
+        if (event?.kinds && !event.kinds.has("all") && !event.kinds.has("videos")) {
+          return;
+        }
         this.renderSavedCourses();
         if (this.preview) this.renderPreview();
       });
@@ -190,7 +239,7 @@ export class CourseModal extends Modal {
   }
 
   onClose(): void {
-    this.inputRevision++;
+    this.inputRevision += 1;
     this.closed = true;
     this.abortFetch();
     if (this.keyInputEl) {
@@ -198,7 +247,19 @@ export class CourseModal extends Modal {
     }
     this.unsubStore?.();
     this.unsubStore = null;
+    this.clearPreviewRefs();
     this.contentEl?.empty();
+  }
+
+  private clearPreviewRefs(): void {
+    this.renderedPreviewRef = null;
+    this.previewHeadingEl = null;
+    this.previewTitleInputEl = null;
+    this.previewSummaryEl = null;
+    this.previewListEl = null;
+    this.previewMoreWrapEl = null;
+    this.previewSaveBtn = null;
+    this.previewDiscardBtn = null;
   }
 
   private isWatched(videoId: string): boolean {
@@ -209,9 +270,13 @@ export class CourseModal extends Modal {
     return this.store.listCourses().find((c) => c.id === id);
   }
 
+  /**
+   * Preserves an existing course's user-customized title across reimports (even when
+   * upstream YouTube or yt-dlp metadata carries a different default title).
+   */
   private resolveInitialTitle(course: Course): string {
     const existing = this.findSavedCourse(course.id);
-    if (course.title === course.id && existing && existing.title !== existing.id) {
+    if (existing && existing.title && existing.title !== existing.id) {
       return existing.title;
     }
     return course.title;
@@ -242,18 +307,29 @@ export class CourseModal extends Modal {
   }
 
   private syncControls(): void {
-    if (this.jsonAreaEl) this.jsonAreaEl.disabled = this.saving;
+    const busy = this.saving || this.removing;
+    if (this.jsonAreaEl) this.jsonAreaEl.disabled = busy;
     if (this.previewUrlBtn) {
-      this.previewUrlBtn.disabled = this.fetching || this.saving;
+      this.previewUrlBtn.disabled = this.fetching || busy;
     }
     if (this.cancelBtn) {
-      this.cancelBtn.disabled = this.saving || (!this.fetching && this.preview === null);
+      this.cancelBtn.disabled = busy || (!this.fetching && this.preview === null);
+    }
+    if (this.previewTitleInputEl) {
+      this.previewTitleInputEl.disabled = busy;
+    }
+    if (this.previewDiscardBtn) {
+      this.previewDiscardBtn.disabled = busy;
+    }
+    if (this.previewSaveBtn && this.preview) {
+      const progress = courseProgress(this.preview, (id) => this.isWatched(id));
+      this.previewSaveBtn.disabled = busy || progress.total === 0;
     }
   }
 
   private handlePreviewJson(): void {
-    this.inputRevision++;
-    if (this.saving) return;
+    this.inputRevision += 1;
+    if (this.saving || this.removing) return;
     this.abortFetch();
     const raw = (this.jsonAreaEl ? this.jsonAreaEl.value : this.jsonText).trim();
     if (!raw) {
@@ -266,9 +342,11 @@ export class CourseModal extends Modal {
 
     try {
       const course = parseCourse(raw);
+      if (this.findSavedCourse(course.id)) requireReplacementCount(course);
       this.preview = course;
       this.previewTitle = this.resolveInitialTitle(course);
       this.previewLimit = INITIAL_LESSON_LIMIT;
+      this.confirmingRemoveId = null;
       this.setStatus("Preview ready. Review the ordered lessons before saving.", false);
     } catch (error) {
       this.preview = null;
@@ -288,39 +366,51 @@ export class CourseModal extends Modal {
   }
 
   private async handlePreviewUrl(rawUrl: string, keyInput: HTMLInputElement): Promise<void> {
-    if (this.fetching || this.saving) return;
-    this.inputRevision++;
+    if (this.fetching || this.saving || this.removing) return;
+    this.inputRevision += 1;
     const ephemeralKey = keyInput.value;
     keyInput.value = "";
 
     const controller = new AbortController();
     this.abortFetch();
     this.activeController = controller;
-    const timer = window.setTimeout(() => {
-      if (this.activeController !== controller) return;
-      this.abortFetch();
-      this.setStatus("Playlist import timed out. Try again.", true);
-      this.syncControls();
-    }, 60000);
+    const useApiKey = ephemeralKey.trim().length > 0;
+    const timer = useApiKey
+      ? window.setTimeout(() => {
+          if (this.activeController !== controller) return;
+          this.abortFetch();
+          this.setStatus("Playlist import timed out. Try again.", true);
+          this.syncControls();
+        }, API_IMPORT_TOTAL_TIMEOUT_MS)
+      : undefined;
+
     this.fetching = true;
     this.preview = null;
+    this.confirmingRemoveId = null;
     this.setStatus("Loading playlist preview…", false);
     this.renderPreview();
     this.syncControls();
 
     try {
-      const fetched = ephemeralKey.trim() ? await fetchCourseSource(
-        rawUrl.trim(),
-        ephemeralKey,
-        controller.signal,
-        this.resolveTransport(),
-        this.store.activity,
-      ) : await fetchPublicPlaylist(rawUrl.trim(), controller.signal,
-        playlistTransport(controller.signal, this.store.activity));
+      const fetched = useApiKey
+        ? await fetchCourseSource(
+            rawUrl.trim(),
+            ephemeralKey,
+            controller.signal,
+            this.resolveTransport(),
+            this.store.activity,
+          )
+        : await fetchPublicPlaylist(
+            rawUrl.trim(),
+            controller.signal,
+            playlistTransport(controller.signal, this.store.activity),
+          );
+
       if (this.closed || controller.signal.aborted || this.activeController !== controller) {
         return;
       }
-      const validated = parseCourse(JSON.stringify(fetched));
+
+      const validated = validateCourse(fetched);
       this.preview = validated;
       this.previewTitle = this.resolveInitialTitle(validated);
       this.previewLimit = INITIAL_LESSON_LIMIT;
@@ -336,7 +426,9 @@ export class CourseModal extends Modal {
         this.setStatus(error instanceof Error ? error.message : String(error), true);
       }
     } finally {
-      window.clearTimeout(timer);
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
       if (this.activeController === controller) {
         this.activeController = null;
         this.fetching = false;
@@ -367,26 +459,76 @@ export class CourseModal extends Modal {
 
   private renderPreview(): void {
     if (!this.previewEl) return;
-    this.previewEl.empty();
     const preview = this.preview;
-    if (!preview) return;
+    if (!preview) {
+      if (this.renderedPreviewRef !== null || this.previewEl.children.length > 0) {
+        this.previewEl.empty();
+        this.clearPreviewRefs();
+      }
+      return;
+    }
 
     const existing = this.findSavedCourse(preview.id);
-    this.previewEl.createEl("h3", {
-      text: existing ? "Reimport preview" : "Course preview",
-    });
+    if (this.renderedPreviewRef !== preview) {
+      this.previewEl.empty();
+      this.clearPreviewRefs();
+      this.renderedPreviewRef = preview;
 
-    const titleInput = this.previewEl.createEl("input", {
-      type: "text",
-      attr: {
-        "aria-label": "Course title",
-        placeholder: "Course title",
-      },
-    });
-    titleInput.value = this.previewTitle;
-    titleInput.addEventListener("input", () => {
-      this.previewTitle = titleInput.value;
-    });
+      this.previewHeadingEl = this.previewEl.createEl("h3", {
+        text: existing ? "Reimport preview" : "Course preview",
+      });
+
+      const titleInput = this.previewEl.createEl("input", {
+        type: "text",
+        attr: {
+          "aria-label": "Course title",
+          placeholder: "Course title",
+        },
+      });
+      titleInput.value = this.previewTitle;
+      titleInput.addEventListener("input", () => {
+        this.previewTitle = titleInput.value;
+      });
+      this.previewTitleInputEl = titleInput;
+
+      this.previewSummaryEl = this.previewEl.createEl("p", {
+        cls: "ot-course-preview-summary",
+      });
+      this.previewListEl = this.previewEl.createEl("ol", {
+        cls: "ot-course-preview-list",
+      });
+      this.previewMoreWrapEl = this.previewEl.createDiv({
+        cls: "ot-course-more-wrap",
+      });
+
+      const actions = this.previewEl.createDiv({ cls: "ot-course-actions" });
+      const saveBtn = actions.createEl("button", {
+        cls: "opentube-btn mod-cta",
+        text: existing ? "Reimport course" : "Save course",
+        attr: { type: "button" },
+      });
+      saveBtn.addEventListener("click", () => {
+        void this.confirmSave();
+      });
+      this.previewSaveBtn = saveBtn;
+
+      const discardBtn = actions.createEl("button", {
+        cls: "opentube-btn",
+        text: "Cancel preview",
+        attr: { type: "button" },
+      });
+      discardBtn.addEventListener("click", () => {
+        this.preview = null;
+        this.previewTitle = "";
+        this.setStatus("Preview cancelled.", false);
+        this.renderPreview();
+        this.syncControls();
+      });
+      this.previewDiscardBtn = discardBtn;
+    } else {
+      this.previewHeadingEl?.setText(existing ? "Reimport preview" : "Course preview");
+      this.previewSaveBtn?.setText(existing ? "Reimport course" : "Save course");
+    }
 
     let unavailableCount = 0;
     let repeatCount = 0;
@@ -409,91 +551,72 @@ export class CourseModal extends Modal {
     ];
     if (unavailableCount > 0) summaryParts.push(`${unavailableCount} unavailable`);
     if (repeatCount > 0) summaryParts.push(`${repeatCount} repeated`);
+    this.previewSummaryEl?.setText(summaryParts.join(" · "));
 
-    this.previewEl.createEl("p", {
-      cls: "ot-course-preview-summary",
-      text: summaryParts.join(" · "),
-    });
+    if (this.previewListEl) {
+      this.previewListEl.empty();
+      const renderedSeen = new Set<string>();
+      const visibleEntries = preview.entries.slice(0, this.previewLimit);
 
-    const listEl = this.previewEl.createEl("ol", { cls: "ot-course-preview-list" });
-    const renderedSeen = new Set<string>();
-    const visibleEntries = preview.entries.slice(0, this.previewLimit);
-
-    visibleEntries.forEach((entry, index) => {
-      const row = listEl.createEl("li", { cls: "ot-course-preview-item" });
-      row.createSpan({ text: `${index + 1}. ${entry.title}` });
-      if (!entry.id) {
-        row.createSpan({ cls: "ot-course-flag", text: " · Unavailable" });
-        return;
-      }
-      if (renderedSeen.has(entry.id)) {
-        row.createSpan({ cls: "ot-course-flag", text: " · Repeat" });
-      } else {
-        renderedSeen.add(entry.id);
-      }
-      if (this.isWatched(entry.id)) {
-        row.createSpan({ cls: "ot-course-flag", text: " · Watched" });
-      }
-    });
-
-    if (preview.entries.length > this.previewLimit) {
-      const moreBtn = this.previewEl.createEl("button", {
-        cls: "opentube-btn",
-        text: "Show more",
-        attr: { type: "button" },
-      });
-      moreBtn.addEventListener("click", () => {
-        this.previewLimit += INITIAL_LESSON_LIMIT;
-        this.renderPreview();
+      visibleEntries.forEach((entry, index) => {
+        const row = this.previewListEl!.createEl("li", {
+          cls: "ot-course-preview-item",
+        });
+        row.createSpan({ text: `${index + 1}. ${entry.title}` });
+        if (!entry.id) {
+          row.createSpan({ cls: "ot-course-flag", text: " · Unavailable" });
+          return;
+        }
+        if (renderedSeen.has(entry.id)) {
+          row.createSpan({ cls: "ot-course-flag", text: " · Repeat" });
+        } else {
+          renderedSeen.add(entry.id);
+        }
+        if (this.isWatched(entry.id)) {
+          row.createSpan({ cls: "ot-course-flag", text: " · Watched" });
+        }
       });
     }
 
-    const actions = this.previewEl.createDiv({ cls: "ot-course-actions" });
-    const saveBtn = actions.createEl("button", {
-      cls: "opentube-btn mod-cta",
-      text: existing ? "Reimport course" : "Save course",
-      attr: { type: "button" },
-    });
-    saveBtn.disabled = this.saving || progress.total === 0;
-    saveBtn.addEventListener("click", () => {
-      void this.confirmSave();
-    });
+    if (this.previewMoreWrapEl) {
+      this.previewMoreWrapEl.empty();
+      if (preview.entries.length > this.previewLimit) {
+        const moreBtn = this.previewMoreWrapEl.createEl("button", {
+          cls: "opentube-btn",
+          text: "Show more",
+          attr: { type: "button" },
+        });
+        moreBtn.addEventListener("click", () => {
+          this.previewLimit += INITIAL_LESSON_LIMIT;
+          this.renderPreview();
+        });
+      }
+    }
 
-    const discardBtn = actions.createEl("button", {
-      cls: "opentube-btn",
-      text: "Cancel preview",
-      attr: { type: "button" },
-    });
-    discardBtn.disabled = this.saving;
-    discardBtn.addEventListener("click", () => {
-      this.preview = null;
-      this.previewTitle = "";
-      this.setStatus("Preview cancelled.", false);
-      this.renderPreview();
-      this.syncControls();
-    });
+    this.syncControls();
   }
 
   private async confirmSave(): Promise<void> {
-    if (!this.preview || this.saving) return;
+    if (!this.preview || this.saving || this.removing) return;
     this.saving = true;
     this.syncControls();
-    this.renderPreview();
 
-    const cleanTitle = sanitizeText(this.previewTitle, 160) || this.preview.title;
-    const courseToImport: Course = {
-      id: this.preview.id,
-      title: cleanTitle,
-      entries: this.preview.entries.map((entry) => ({
-        id: entry.id,
-        title: entry.title,
-      })),
-    };
+    const cleanTitle =
+      sanitizeText(this.previewTitle, MAX_COURSE_TITLE_LENGTH) || this.preview.title;
+    const courseToImport: Course = { ...this.preview, title: cleanTitle };
 
+    this.suppressStoreRender = true;
     try {
       await this.store.importCourse(courseToImport);
+      if (this.store.hasSaveError) {
+        throw new Error("Course changes are in memory. Retry save before closing Obsidian.");
+      }
+      this.suppressStoreRender = false;
+      this.saving = false;
       if (this.closed) return;
+
       this.selectedCourseId = courseToImport.id;
+      this.confirmingRemoveId = null;
       this.courseLessonLimit = INITIAL_LESSON_LIMIT;
       this.preview = null;
       this.previewTitle = "";
@@ -506,14 +629,50 @@ export class CourseModal extends Modal {
       new Notice(message);
       this.renderPreview();
       this.renderSavedCourses();
+      this.syncControls();
     } catch (error) {
-      if (!this.closed) {
-        this.setStatus(error instanceof Error ? error.message : String(error), true);
-      }
-    } finally {
+      this.suppressStoreRender = false;
       this.saving = false;
       if (!this.closed) {
-        this.renderPreview();
+        this.setStatus(error instanceof Error ? error.message : String(error), true);
+        this.syncControls();
+      }
+    }
+  }
+
+  private async handleConfirmRemove(courseId: string, courseTitle: string): Promise<void> {
+    if (this.removing || this.saving) return;
+    this.removing = true;
+    this.syncControls();
+
+    this.suppressStoreRender = true;
+    try {
+      const removed = await this.store.removeCourse(courseId);
+      if (!removed || this.store.hasSaveError) {
+        throw new Error(
+          "Unable to save course removal. Check storage space and permissions, then try again.",
+        );
+      }
+      this.suppressStoreRender = false;
+      this.removing = false;
+      if (this.closed) return;
+
+      this.confirmingRemoveId = null;
+      if (this.selectedCourseId === courseId) {
+        this.selectedCourseId = this.store.listCourses()[0]?.id ?? null;
+      }
+      const message = `Removed course “${courseTitle}”. Saved videos, notes, and progress were kept.`;
+      this.setStatus(message, false);
+      new Notice(message);
+      if (this.preview) this.renderPreview();
+      this.renderSavedCourses();
+      this.syncControls();
+    } catch (error) {
+      this.suppressStoreRender = false;
+      this.removing = false;
+      if (!this.closed) {
+        this.setStatus(error instanceof Error ? error.message : String(error), true);
+        this.renderSavedCourses();
         this.syncControls();
       }
     }
@@ -526,6 +685,7 @@ export class CourseModal extends Modal {
     this.coursesEl.createEl("h3", { text: "Saved courses" });
     const courses = this.store.listCourses();
     if (courses.length === 0) {
+      this.confirmingRemoveId = null;
       this.coursesEl.createEl("p", {
         cls: "ot-course-empty",
         text: "No courses imported yet.",
@@ -535,6 +695,9 @@ export class CourseModal extends Modal {
 
     if (!this.selectedCourseId || !courses.some((c) => c.id === this.selectedCourseId)) {
       this.selectedCourseId = courses[0].id;
+    }
+    if (this.confirmingRemoveId && !courses.some((c) => c.id === this.confirmingRemoveId)) {
+      this.confirmingRemoveId = null;
     }
 
     for (const course of courses) {
@@ -556,6 +719,7 @@ export class CourseModal extends Modal {
       });
       selectBtn.addEventListener("click", () => {
         this.selectedCourseId = course.id;
+        this.confirmingRemoveId = null;
         this.courseLessonLimit = INITIAL_LESSON_LIMIT;
         this.renderSavedCourses();
       });
@@ -583,6 +747,51 @@ export class CourseModal extends Modal {
           this.play(latest.next);
         }
       });
+
+      const removeBtn = header.createEl("button", {
+        cls: "opentube-btn",
+        text: "Remove",
+        attr: {
+          type: "button",
+          "data-course-id": course.id,
+        },
+      });
+      removeBtn.disabled = this.saving || this.removing;
+      removeBtn.addEventListener("click", () => {
+        this.confirmingRemoveId =
+          this.confirmingRemoveId === course.id ? null : course.id;
+        this.renderSavedCourses();
+      });
+
+      if (this.confirmingRemoveId === course.id) {
+        const confirmBox = card.createDiv({ cls: "ot-course-remove-confirm" });
+        confirmBox.createEl("p", {
+          text: "Remove this course? Saved videos, notes, and watched progress stay in your library.",
+        });
+        const confirmBtn = confirmBox.createEl("button", {
+          cls: "opentube-btn mod-warning",
+          text: "Confirm remove",
+          attr: {
+            type: "button",
+            "data-course-id": course.id,
+          },
+        });
+        confirmBtn.disabled = this.removing;
+        confirmBtn.addEventListener("click", () => {
+          void this.handleConfirmRemove(course.id, course.title);
+        });
+
+        const keepBtn = confirmBox.createEl("button", {
+          cls: "opentube-btn",
+          text: "Keep course",
+          attr: { type: "button" },
+        });
+        keepBtn.disabled = this.removing;
+        keepBtn.addEventListener("click", () => {
+          this.confirmingRemoveId = null;
+          this.renderSavedCourses();
+        });
+      }
 
       if (!isSelected) continue;
 
@@ -643,13 +852,16 @@ export class CourseModal extends Modal {
 
   private async toggleWatched(videoId: string): Promise<void> {
     const nextStatus = this.isWatched(videoId) ? "unwatched" : "watched";
+    this.suppressStoreRender = true;
     try {
       await this.store.setVideoStatus(videoId, nextStatus);
+      this.suppressStoreRender = false;
       if (!this.closed) {
         this.renderSavedCourses();
         if (this.preview) this.renderPreview();
       }
     } catch (error) {
+      this.suppressStoreRender = false;
       if (!this.closed) {
         this.setStatus(error instanceof Error ? error.message : String(error), true);
       }

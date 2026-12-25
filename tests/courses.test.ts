@@ -289,11 +289,35 @@ describe("parseCourse & courseProgress", () => {
         entries: [{ id: vid(1), title: "Foreign", playlist_id: PL_B }],
       }),
       JSON.stringify({ id: PL_A, entries: ["not-an-object"] }),
+      JSON.stringify({ id: PL_A, entries: [{}] }),
+      JSON.stringify({ id: PL_A, entries: [{ title: "Missing ID unmarked" }] }),
+      JSON.stringify({
+        id: PL_A,
+        entries: [{ id: null, title: "Contradictory playable", availability: "public" }],
+      }),
     ];
 
     for (const bad of invalidPayloads) {
       assert.throws(() => parseCourse(bad));
     }
+  });
+
+  it("preserves video IDs when explicit public/unlisted availability outranks unavailable titles in yt-dlp JSON", () => {
+    const raw = JSON.stringify({
+      id: PL_A,
+      title: "Explicit Availability Course",
+      entries: [
+        { id: vid(1), title: "Deleted video", availability: "public" },
+        { id: vid(2), title: "[Private video]", availability: "unlisted" },
+        { id: vid(3), title: "[Deleted video]" },
+      ],
+    });
+    const parsed = parseCourse(raw);
+    assert.deepEqual(parsed.entries, [
+      { id: vid(1), title: "Deleted video" },
+      { id: vid(2), title: "[Private video]" },
+      { id: null, title: "[Deleted video]" },
+    ]);
   });
 });
 
@@ -551,5 +575,184 @@ describe("CourseModal, store persistence, shared progress & reimport", () => {
     assert.equal(abortedSignal, true);
     assert.deepEqual(store.getData(), snapshot);
     second.modal.onClose();
+  });
+
+  it("preserves custom course titles on reimport, avoids double renders while keeping title editor focus, and requires confirmation to remove a course while retaining videos/notes/progress", async () => {
+    const adapter = new MemoryStorageAdapter();
+    const store = new OpenTubeStore(adapter);
+    await store.load();
+
+    const { modal, root } = mountModal(store, () => {});
+    const jsonArea = root.findByAriaLabel("Playlist export JSON")!;
+
+    // 1. Import initial course with a custom student title
+    jsonArea.value = JSON.stringify({
+      id: PL_A,
+      title: "Upstream Default Title",
+      entries: [
+        { id: vid(10), title: "Lecture 1" },
+        { id: vid(11), title: "Lecture 2" },
+      ],
+    });
+    jsonArea.trigger("input");
+    root.findButton("Preview JSON")!.click();
+
+    const titleInput = root.findByAriaLabel("Course title")!;
+    titleInput.value = "My Custom Seminar Title";
+    titleInput.trigger("input");
+
+    // Count saved-courses container empty() calls during save -> must render once (no double render)
+    const coursesContainer = root.findAll((el) => el.cls.has("ot-courses-saved"))[0]!;
+    let coursesRenders = 0;
+    const origCoursesEmpty = coursesContainer.empty.bind(coursesContainer);
+    coursesContainer.empty = () => {
+      coursesRenders += 1;
+      origCoursesEmpty();
+    };
+
+    root.findButton("Save course")!.click();
+    await flushTurn();
+    assert.equal(coursesRenders, 1);
+    assert.equal(store.listCourses()[0]?.title, "My Custom Seminar Title");
+
+    await store.linkVideoNote(vid(10), "Notes/Lecture-1.md");
+
+    // 2. Reimport same playlist ID with a different upstream title: custom title is preserved in preview
+    jsonArea.value = JSON.stringify({
+      id: PL_A,
+      title: "New Upstream Title",
+      playlist_count: 3,
+      entries: [
+        { id: vid(10), title: "Lecture 1" },
+        { id: vid(11), title: "Lecture 2" },
+        { id: vid(12), title: "Lecture 3" },
+      ],
+    });
+    jsonArea.trigger("input");
+    root.findButton("Preview JSON")!.click();
+
+    const reimportTitleInput = root.findByAriaLabel("Course title")!;
+    assert.equal(reimportTitleInput.value, "My Custom Seminar Title");
+
+    // Toggling a watched checkbox renders saved courses once and keeps the exact same Course title input element mounted!
+    coursesRenders = 0;
+    const checkbox = root.findAll(
+      (el) =>
+        el.tagName === "INPUT" &&
+        el.type === "checkbox" &&
+        el.attrs.get("data-video-id") === vid(10),
+    )[0]!;
+    checkbox.click();
+    await flushTurn();
+
+    assert.equal(coursesRenders, 1);
+    assert.equal(root.findByAriaLabel("Course title"), reimportTitleInput);
+    assert.equal(reimportTitleInput.value, "My Custom Seminar Title");
+
+    root.findButton("Reimport course")!.click();
+    await flushTurn();
+    assert.equal(store.listCourses()[0]?.title, "My Custom Seminar Title");
+    assert.equal(store.listCourses()[0]?.entries.length, 3);
+
+    // Direct store.importCourse with fallback playlist-ID title also preserves custom title
+    await store.importCourse({
+      id: PL_A,
+      title: PL_A,
+      entries: store.listCourses()[0]!.entries,
+    });
+    assert.equal(store.listCourses()[0]?.title, "My Custom Seminar Title");
+
+    // 3. Confirmed two-step course removal retains saved videos, notes, and watched progress
+    root.findButton("Remove")!.click();
+    assert.equal(store.listCourses().length, 1);
+    root.findButton("Keep course")!.click();
+    assert.equal(root.findButton("Confirm remove"), undefined);
+    assert.equal(store.listCourses().length, 1);
+
+    coursesRenders = 0;
+    root.findButton("Remove")!.click();
+    assert.equal(coursesRenders, 1);
+    coursesRenders = 0;
+    root.findButton("Confirm remove")!.click();
+    await flushTurn();
+
+    assert.equal(coursesRenders, 1);
+    assert.equal(store.listCourses().length, 0);
+    assert.equal(store.getVideo(vid(10))?.watchStatus, "watched");
+    assert.equal(store.getVideo(vid(10))?.notePath, "Notes/Lecture-1.md");
+    assert.ok(store.getVideo(vid(12)));
+
+    modal.onClose();
+
+    const reloaded = new OpenTubeStore(adapter);
+    await reloaded.load();
+    assert.equal(reloaded.listCourses().length, 0);
+    assert.equal(reloaded.getVideo(vid(10))?.watchStatus, "watched");
+    assert.equal(reloaded.getVideo(vid(10))?.notePath, "Notes/Lecture-1.md");
+  });
+
+  it("keeps public and unlisted lesson IDs with unavailable-looking titles through CourseModal API preview, save, and reload", async () => {
+    const adapter = new MemoryStorageAdapter();
+    const store = new OpenTubeStore(adapter);
+    await store.load();
+
+    const apiFetch: Window["fetch"] = async () =>
+      Response.json({
+        pageInfo: { totalResults: 3 },
+        items: [
+          {
+            snippet: {
+              playlistId: PL_A,
+              position: 0,
+              title: "Deleted video",
+              resourceId: { videoId: vid(21) },
+            },
+            status: { privacyStatus: "public" },
+          },
+          {
+            snippet: {
+              playlistId: PL_A,
+              position: 1,
+              title: "Private video",
+              resourceId: { videoId: vid(22) },
+            },
+            status: { privacyStatus: "unlisted" },
+          },
+          {
+            snippet: {
+              playlistId: PL_A,
+              position: 2,
+              title: "Private video",
+              resourceId: { videoId: vid(23) },
+            },
+            status: { privacyStatus: "private" },
+          },
+        ],
+      });
+
+    const { modal, root } = mountModal(store, () => {}, apiFetch);
+    const urlInput = root.findByAriaLabel("Playlist URL")!;
+    const keyInput = root.findByAriaLabel("YouTube Data API key")!;
+    urlInput.value = `https://www.youtube.com/playlist?list=${PL_A}`;
+    urlInput.trigger("input");
+    keyInput.value = "ephemeral-api-key";
+    root.findButton("Preview URL")!.click();
+    assert.equal(keyInput.value, "");
+    await flushTurn();
+
+    root.findButton("Save course")!.click();
+    await flushTurn();
+    modal.onClose();
+
+    const reopened = new OpenTubeStore(adapter);
+    await reopened.load();
+    assert.deepEqual(reopened.listCourses()[0]?.entries, [
+      { id: vid(21), title: "Deleted video" },
+      { id: vid(22), title: "Private video" },
+      { id: null, title: "Private video" },
+    ]);
+    assert.ok(reopened.getVideo(vid(21)));
+    assert.ok(reopened.getVideo(vid(22)));
+    assert.equal(reopened.getVideo(vid(23)), undefined);
   });
 });

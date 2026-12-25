@@ -17,8 +17,10 @@ function prepare(input) {
   if (p.id !== id || !Array.isArray(p.entries) || !p.entries.length || p.entries.length>5000 ||
       !Number.isInteger(p.playlist_count) || p.playlist_count !== p.entries.length)
     throw Error("The playlist count couldn't be verified. No file was written.");
-  const entries = p.entries.map(e=>{
+  const entries = p.entries.map((e,index)=>{
     if (!e || typeof e.id !== "string" || !/^[\w-]{11}$/.test(e.id)) throw Error("Incomplete playlist entry.");
+    if (e.playlist_index != null && e.playlist_index !== index + 1)
+      throw Error("Unexpected lesson position. No file was written.");
     return {id:e.id,title:e.title,availability:e.availability,channel_id:e.channel_id};
   });
   const path = id+".json";

@@ -10,7 +10,7 @@ export const english = {
   csvPreview: "{count} new · {duplicates} · {invalid} invalid.",
   csvResult: "Added {count}. Refresh to fetch recent uploads.",
   opmlResult: "Imported {channels} and {groups} ({duplicates}, {skipped} skipped).",
-  backupResult: "Imported {channels}, {videos} ({existing}).",
+  backupResult: "Imported {channels}, {videos}, {courses}. Restored {restoredCourses}, {notes} ({existing}).",
   transferRetry: "Import is in memory only. Use Retry save before closing Obsidian.",
   confirmOpml: "Import subscriptions",
   nothingToImport: "Nothing to import.",
@@ -37,6 +37,10 @@ export const english = {
   importLabel: "Subscription or backup data",
   overwriteHelp: "Leave off to keep your current viewing status and Watch Later choices.",
   overwriteViewing: "Overwrite existing viewing status on JSON import",
+  restoreCourseOrderHelp: "This replaces the lesson lists in matching courses. It can add, remove or reorder lessons. Your videos and notes stay in place.",
+  restoreCourseOrder: "Restore existing course lesson order on JSON import",
+  keepCourseOrder: "Local course orders will be kept.",
+  useBackupCourseOrder: "Backup course orders will replace local ones (keeping local course titles).",
   opmlDownloaded: "OPML download started.",
   opmlDownload: "Download OPML",
   exportOpmlDesc: "Exports channels and nested collections as standard OPML 2.0 XML.",
@@ -593,7 +597,7 @@ export const german: Record<keyof typeof english,string> = {
   csvPreview: "{count} neu · {duplicates} · {invalid} ungültig.",
   csvResult: "Hinzugefügt: {count}. Aktualisiere die Abos, um neue Videos abzurufen.",
   opmlResult: "Importiert: {channels} und {groups} ({duplicates}, {skipped} übersprungen).",
-  backupResult: "Importiert: {channels}, {videos} ({existing}).",
+  backupResult: "Importiert: {channels}, {videos}, {courses}. Wiederhergestellt: {restoredCourses}, {notes} ({existing}).",
   transferRetry: "Der Import ist noch nicht gespeichert. Versuche vor dem Schließen erneut zu speichern.",
   confirmOpml: "Abos importieren",
   nothingToImport: "Keine neuen Einträge.",
@@ -620,6 +624,10 @@ export const german: Record<keyof typeof english,string> = {
   importLabel: "Abos oder Sicherungsdaten",
   overwriteHelp: "Lass diese Option ausgeschaltet, um deinen Wiedergabestatus und deine „Später ansehen“-Liste zu behalten.",
   overwriteViewing: "Wiedergabestatus beim JSON-Import überschreiben",
+  restoreCourseOrderHelp: "Ersetzt die Lektionslisten passender Kurse. Lektionen können hinzukommen, entfallen oder ihre Reihenfolge ändern. Videos und Notizen bleiben erhalten.",
+  restoreCourseOrder: "Lektionsreihenfolge vorhandener Kurse beim JSON-Import wiederherstellen",
+  keepCourseOrder: "Die lokale Kursreihenfolge bleibt erhalten.",
+  useBackupCourseOrder: "Die Kursreihenfolge aus der Sicherung ersetzt die lokale Reihenfolge (lokale Kurstitel bleiben erhalten).",
   opmlDownloaded: "OPML-Download gestartet.",
   opmlDownload: "OPML herunterladen",
   exportOpmlDesc: "Exportiert Kanäle und verschachtelte Sammlungen im Format OPML 2.0.",
@@ -1209,8 +1217,9 @@ export function uiLocale() {
 }
 
 // Substitute once so a channel title cannot inject more placeholders.
-export function formatMessage(key:Key, fields:Record<string,string|number>) {
-  return t(key).replace(/\{(\w+)\}/g,(token,name:string)=>
+export function formatMessage(key:Key, fields:Record<string,string|number>, locale?:string) {
+  const template = locale !== undefined ? translate(key, locale) : t(key);
+  return template.replace(/\{(\w+)\}/g,(token,name:string)=>
     Object.prototype.hasOwnProperty.call(fields,name) ? String(fields[name]) : token);
 }
 

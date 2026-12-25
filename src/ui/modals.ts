@@ -16,6 +16,7 @@ import {
   exportLibraryJson,
   exportSubscriptionsOpml,
   importLibraryJson,
+  type JsonImportResult,
   reviewBackup, StaleBackupPreview,
   importSubscriptionsOpml,
   previewSubscriptionsOpml,
@@ -443,13 +444,35 @@ const germanCounts = {
   "new video": ["neues Video", "neue Videos"],
   "status conflict": ["Statuskonflikt", "Statuskonflikte"],
   "new collection": ["neue Sammlung", "neue Sammlungen"],
+  "new course": ["neuer Kurs", "neue Kurse"],
+  "course order conflict": ["abweichende Kursreihenfolge", "abweichende Kursreihenfolgen"],
+  "restored note": ["wiederhergestellte Notiz", "wiederhergestellte Notizen"],
+  "restored note link": ["wiederhergestellte Notizverknüpfung", "wiederhergestellte Notizverknüpfungen"],
+  "note link": ["Notizverknüpfung", "Notizverknüpfungen"],
   "existing video": ["vorhandenes Video", "vorhandene Videos"],
   channel: ["Kanal", "Kanäle"], video: ["Video", "Videos"],
+  course: ["Kurs", "Kurse"],
   collection: ["Sammlung", "Sammlungen"], duplicate: ["Duplikat", "Duplikate"],
 };
-function importCount(n: number, label: keyof typeof germanCounts) {
-  const word = uiLocale() === "de" ? germanCounts[label][n === 1 ? 0 : 1] : label + (n === 1 ? "" : "s");
+function importCount(n: number, label: keyof typeof germanCounts, locale?: string) {
+  const isDe = locale !== undefined ? /^de(?:[-_]|$)/i.test(locale) : uiLocale() === "de";
+  const word = isDe ? germanCounts[label][n === 1 ? 0 : 1] : label + (n === 1 ? "" : "s");
   return n + " " + word;
+}
+
+export function formatBackupResultMessage(res: JsonImportResult, locale?: string): string {
+  return formatMessage(
+    "backupResult",
+    {
+      channels: importCount(res.channelsAdded, "channel", locale),
+      videos: importCount(res.videosAdded, "video", locale),
+      courses: importCount(res.coursesAdded ?? 0, "course", locale),
+      restoredCourses: importCount(res.coursesRestored ?? 0, "course", locale),
+      notes: importCount(res.notesRestored ?? 0, "note link", locale),
+      existing: importCount(res.videosSkippedDuplicate, "existing video", locale),
+    },
+    locale,
+  );
 }
 
 export class ImportExportModal extends Modal {
@@ -510,6 +533,17 @@ export class ImportExportModal extends Modal {
       .addToggle((toggle) => {
         toggle.setValue(false).onChange((v) => {
           overwriteStatus = v;
+          reset();
+        });
+      });
+
+    let restoreCourseOrder = false;
+    new Setting(contentEl)
+      .setName(t("restoreCourseOrder"))
+      .setDesc(t("restoreCourseOrderHelp"))
+      .addToggle((toggle) => {
+        toggle.setValue(false).onChange((v) => {
+          restoreCourseOrder = v;
           reset();
         });
       });
@@ -612,8 +646,20 @@ export class ImportExportModal extends Modal {
                   const review = reviewBackup(this.store,raw);
                   const preview = review.counts;
                   validatePreview = review.validate;
-                  statusEl.setText(`${importCount(preview.channels, "new channel")} · ${importCount(preview.videos, "new video")} · ${importCount(preview.conflicts, "status conflict")}. ` +
+                  const summaryParts = [
+                    importCount(preview.channels, "new channel"),
+                    importCount(preview.videos, "new video"),
+                    importCount(preview.conflicts, "status conflict"),
+                  ];
+                  if (review.courses > 0) summaryParts.push(importCount(review.courses, "new course"));
+                  if (review.courseOrders > 0) summaryParts.push(importCount(review.courseOrders, "course order conflict"));
+                  if (review.notes > 0) summaryParts.push(importCount(review.notes, "restored note link"));
+                  const orderInfo = review.courseOrders > 0
+                    ? " " + (restoreCourseOrder ? t("useBackupCourseOrder") : t("keepCourseOrder"))
+                    : "";
+                  statusEl.setText(`${summaryParts.join(" · ")}. ` +
                     (overwriteStatus ? t("useBackup") : t("keepLocal")) +
+                    orderInfo +
                     t("untouchedFiles"));
                   reviewed = raw;
                   btn.setButtonText(t("mergeLibrary"));
@@ -621,9 +667,10 @@ export class ImportExportModal extends Modal {
                 }
                 const res = await importLibraryJson(this.store, raw, {
                   overwriteExistingStatus: overwriteStatus,
+                  restoreCourseOrder,
                   validatePreview,
                 });
-                message = formatMessage("backupResult",{channels:importCount(res.channelsAdded,"channel"),videos:importCount(res.videosAdded,"video"),existing:importCount(res.videosSkippedDuplicate,"existing video")});
+                message = formatBackupResultMessage(res);
               } else if (raw.startsWith("<")) {
                 if (reviewed !== raw) {
                   const { result, channels } = previewSubscriptionsOpml(this.store, raw);

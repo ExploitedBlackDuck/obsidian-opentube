@@ -75,3 +75,25 @@ it("rejects invalid counts and overlarge pages without returning any preview",as
   fixture.items.push(...page(51,50).items);
   await assert.rejects(fetchCourseSource(url,"test",new AbortController().signal,async()=>Response.json(fixture)));
 });
+it("preserves explicit public and unlisted IDs over unavailable titles and rejects playable items missing a valid videoId",async()=>{
+  const preview = await fetchCourseSource(url,"test",new AbortController().signal,async()=>Response.json({
+    pageInfo:{totalResults:4},
+    items:[
+      {snippet:{playlistId:id,position:0,title:"Deleted video",resourceId:{videoId:"11111111111"}},status:{privacyStatus:"public"}},
+      {snippet:{playlistId:id,position:1,title:"[Private video]",resourceId:{videoId:"22222222222"}},status:{privacyStatus:"unlisted"}},
+      {snippet:{playlistId:id,position:2,title:"Deleted video",resourceId:{videoId:"33333333333"}},status:{privacyStatus:"privacyStatusUnspecified"}},
+      {snippet:{playlistId:id,position:3,title:"Hidden",resourceId:{videoId:"44444444444"}},status:{privacyStatus:"private"}},
+    ],
+  }));
+  assert.deepEqual(preview.entries,[
+    {id:"11111111111",title:"Deleted video",availability:"public"},
+    {id:"22222222222",title:"[Private video]",availability:"unlisted"},
+    {id:null,title:"Deleted video",availability:"private"},
+    {id:null,title:"Hidden",availability:"private"},
+  ]);
+
+  await assert.rejects(fetchCourseSource(url,"test",new AbortController().signal,async()=>Response.json({
+    pageInfo:{totalResults:1},
+    items:[{snippet:{playlistId:id,position:0,title:"Broken public"},status:{privacyStatus:"public"}}],
+  })),/incomplete/);
+});

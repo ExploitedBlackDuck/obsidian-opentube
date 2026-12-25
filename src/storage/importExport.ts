@@ -24,6 +24,9 @@ export interface JsonImportResult {
   channelsAdded: number;
   videosAdded: number;
   videosSkippedDuplicate: number;
+  coursesAdded?: number;
+  coursesRestored?: number;
+  notesRestored?: number;
 }
 
 export interface OpmlImportResult {
@@ -95,6 +98,13 @@ function parseBackup(raw: string): OpenTubeData {
       throw new Error("Invalid records in "+group+". Import stopped.");
     }
   }
+  const rawVideos = data.videos as Record<string, Record<string, unknown>>;
+  for (const [id, rawVid] of Object.entries(rawVideos)) {
+    if (rawVid.notePath !== undefined && (typeof rawVid.notePath !== "string" ||
+        (rawVid.notePath.trim() && normalized.videos[id]?.notePath !== rawVid.notePath.trim()))) {
+      throw new Error("Invalid note path in videos. Import stopped.");
+    }
+  }
   if (data.courses !== undefined && (!record(data.courses) ||
       Object.keys(data.courses).length !== Object.keys(normalized.courses ?? {}).length)) {
     throw Error("Invalid course data. Import stopped.");
@@ -108,46 +118,153 @@ export class StaleBackupPreview extends Error {
   constructor() { super("Viewing status changed. Preview the backup again."); }
 }
 
-export function previewBackup(store: OpenTubeStore, raw: string) {
+export interface BackupPreviewCounts {
+  channels: number;
+  videos: number;
+  conflicts: number;
+  courses?: number;
+  courseOrders?: number;
+  notes?: number;
+}
+
+export function previewBackup(store: OpenTubeStore, raw: string): BackupPreviewCounts {
   return reviewBackup(store,raw).counts;
 }
 
 export function reviewBackup(store: OpenTubeStore, raw: string) {
   const data = parseBackup(raw);
+  const incomingChannelIds = Object.keys(data.channels);
   const videos = Object.values(data.videos);
   const existing = videos.filter(v => store.getVideo(v.id));
-  // Compare individual entries, since the conflict count can stay the same.
-  const reviewed = videos.map(({id}) => {
+  // Compare individual entries (including note links, channels, and courses), since aggregate counts can stay equal.
+  const reviewedVideos = videos.map(({id}) => {
     const v = store.getVideo(id);
-    return {id, status:v?.watchStatus, later:v?.watchLater, added:v?.watchLaterAddedAt, updated:v?.statusUpdatedAt};
+    return {
+      id,
+      present: Boolean(v),
+      status: v?.watchStatus,
+      later: v?.watchLater,
+      added: v?.watchLaterAddedAt,
+      updated: v?.statusUpdatedAt,
+      notePath: v?.notePath,
+    };
   });
-  const counts = {
-    channels: Object.keys(data.channels).filter(id => !store.getChannel(id)).length,
+  const reviewedChannels = new Map(
+    incomingChannelIds.map(id => [id, Boolean(store.getChannel(id))]),
+  );
+  const localCourses = store.listCourses();
+  const localCoursesById = new Map(localCourses.map(c => [c.id, c]));
+  const reviewedCourses = new Map(
+    localCourses.map(c => [c.id, JSON.stringify(c)]),
+  );
+  const reviewedLocalCourseVideos = new Map<
+    string,
+    { status?: string; later?: boolean; added?: string; updated?: string }
+  >();
+  for (const c of localCourses) {
+    for (const entry of c.entries) {
+      if (!entry.id || reviewedLocalCourseVideos.has(entry.id)) continue;
+      const v = store.getVideo(entry.id);
+      reviewedLocalCourseVideos.set(entry.id, {
+        status: v?.watchStatus,
+        later: v?.watchLater,
+        added: v?.watchLaterAddedAt,
+        updated: v?.statusUpdatedAt,
+      });
+    }
+  }
+  const reviewedAllLocalNotes = new Map(
+    store.listVideos().map(v => [v.id, v.notePath]),
+  );
+
+  const incomingCourses = Object.values(data.courses ?? {});
+  const courses = incomingCourses.filter(c => !localCoursesById.has(c.id)).length;
+  const courseOrders = incomingCourses.filter(c => {
+    const local = localCoursesById.get(c.id);
+    return Boolean(local && JSON.stringify(local.entries) !== JSON.stringify(c.entries));
+  }).length;
+  const notes = existing.filter(v => !store.getVideo(v.id)!.notePath && Boolean(v.notePath)).length;
+
+  const counts: BackupPreviewCounts = {
+    channels: incomingChannelIds.filter(id => !store.getChannel(id)).length,
     videos: videos.length - existing.length,
     conflicts: existing.filter(v => {
       const current = store.getVideo(v.id)!;
       return current.watchStatus !== v.watchStatus || current.watchLater !== v.watchLater;
     }).length,
+    ...(courses > 0 ? { courses } : {}),
+    ...(courseOrders > 0 ? { courseOrders } : {}),
+    ...(notes > 0 ? { notes } : {}),
   };
-  return {counts, validate: () => {
-    for (const row of reviewed) {
-      const v = store.getVideo(row.id);
-      if (row.status !== v?.watchStatus || row.later !== v?.watchLater ||
-          row.added !== v?.watchLaterAddedAt || row.updated !== v?.statusUpdatedAt) {
+
+  return {
+    counts,
+    courses,
+    courseOrders,
+    notes,
+    validate: () => {
+      for (const row of reviewedVideos) {
+        const v = store.getVideo(row.id);
+        if (
+          Boolean(v) !== row.present ||
+          row.status !== v?.watchStatus ||
+          row.later !== v?.watchLater ||
+          row.added !== v?.watchLaterAddedAt ||
+          row.updated !== v?.statusUpdatedAt ||
+          row.notePath !== v?.notePath
+        ) {
+          throw new StaleBackupPreview();
+        }
+      }
+      for (const [vidId, snap] of reviewedLocalCourseVideos) {
+        const v = store.getVideo(vidId);
+        if (
+          snap.status !== v?.watchStatus ||
+          snap.later !== v?.watchLater ||
+          snap.added !== v?.watchLaterAddedAt ||
+          snap.updated !== v?.statusUpdatedAt
+        ) {
+          throw new StaleBackupPreview();
+        }
+      }
+      for (const [chId, existed] of reviewedChannels) {
+        if (Boolean(store.getChannel(chId)) !== existed) {
+          throw new StaleBackupPreview();
+        }
+      }
+      const currentCourses = store.listCourses();
+      if (
+        currentCourses.length !== reviewedCourses.size ||
+        currentCourses.some(c => reviewedCourses.get(c.id) !== JSON.stringify(c))
+      ) {
         throw new StaleBackupPreview();
       }
-    }
-  }};
+      const currentVideos = store.listVideos();
+      if (
+        currentVideos.length !== reviewedAllLocalNotes.size ||
+        currentVideos.some(
+          v => !reviewedAllLocalNotes.has(v.id) || reviewedAllLocalNotes.get(v.id) !== v.notePath,
+        )
+      ) {
+        throw new StaleBackupPreview();
+      }
+    },
+  };
 }
 
 /**
  * Safely imports an OpenTube JSON backup into the store without duplicating channels/videos
- * and preserving existing local watch status by default.
+ * and preserving existing local watch status and course orders by default.
  */
 export async function importLibraryJson(
   store: OpenTubeStore,
   rawJson: string,
-  options: { overwriteExistingStatus?: boolean; importSettings?: boolean; validatePreview?: () => void } = {},
+  options: {
+    overwriteExistingStatus?: boolean;
+    restoreCourseOrder?: boolean;
+    importSettings?: boolean;
+    validatePreview?: () => void;
+  } = {},
 ): Promise<JsonImportResult> {
   const normalized = parseBackup(rawJson);
   for (const channel of Object.values(normalized.channels)) {
@@ -162,6 +279,7 @@ export async function importLibraryJson(
   return store.mergeImportedData(normalized, {
     validatePreview: options.validatePreview,
     overwriteExistingStatus: options.overwriteExistingStatus ?? false,
+    restoreCourseOrder: options.restoreCourseOrder ?? false,
     importSettings: options.importSettings ?? false,
   });
 }

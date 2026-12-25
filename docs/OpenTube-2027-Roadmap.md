@@ -73,7 +73,7 @@ A reader wants to study older courses that extend beyond the roughly 15 videos i
 - Reimport without duplicating entries. Preserve notes and progress when lessons move or disappear. Cancellation or a failed fetch must leave the existing library intact.
 - Before release, test 15, 16 and 101 entries, including repeated videos, unavailable lessons and an interrupted import. Verify a real public course against its original order in a disposable Obsidian vault. Reopen the vault, confirm progress and notes, and investigate any crash before shipping.
 
-**December 23 development checkpoint.** The [direct importer](COURSES.md) saved all 35 MIT lectures and 158 Python tutorials in order inside Obsidian 1.16.2. Both courses survived a reload. No key or helper was needed. Native reimport, note preservation and extended stability testing remain open. The optional Google API route has only been tested with simulated responses.
+**December 23 development checkpoint.** The [direct importer](COURSES.md) saved 35 MIT lectures and 158 Python lessons in order in Obsidian 1.16.2. Both courses survived a reload. Reimporting the MIT course preserved watched progress. Beta.2 targets playlist validation, backup merging and course editing. The optional Google API route has only been tested with simulated responses.
 
 ### Q1 · Take notes on one video
 
