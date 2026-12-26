@@ -8,7 +8,7 @@ Try this in a disposable vault. The importer has been tested with synthetic back
 
 1. In the PocketTube subscription extension, open **Backup** and export a JSON file. Keep it private.
 2. In OpenTube, open **Import / Export** and expand **Import PocketTube groups (experimental)**. Choose the file there. The regular JSON box is for OpenTube backups.
-3. Check each collection path and its new channel count. OpenTube keeps existing subscriptions where they are. Each new channel goes into the first group that lists it in the file. Additional memberships are counted and skipped. Empty groups are included.
+3. Check each collection path and its new channel count. OpenTube keeps existing subscriptions where they are. In 2.5.0-beta.3 each new channel joins all the groups that list it. Earlier builds retain the first group only. Empty groups are included.
 4. Choose **Import PocketTube groups** to confirm. Closing the dialog before confirmation cancels the preview. A successful import adds local records. It doesn't sync future changes with PocketTube.
 5. Refresh to replace channel IDs with titles and load videos. Manual and scheduled refreshes contact YouTube. Turn off automatic refresh before importing if you want to stay offline.
 

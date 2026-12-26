@@ -2,13 +2,25 @@ import { pocketTubePanel } from "./pocketTube";
 import { formatMessage, statusLabel, t, uiLocale } from "./i18n";
 import { showDraftReview } from "./draftReview";
 import { clock, parseDuration, validFormat, Format } from "../services/videoFormat";
+import {
+  formatFilterTerms,
+  parseFilterTerms,
+  previewChannelFilter,
+} from "../services/videoFilter";
 import { isPlaylist } from "../security/urlValidator";
 import { researchTools } from "./research";
 import { HistoryModal } from "./historyModal";
 import { VideoDrafts } from "../services/drafts";
 import { importSubscriptionsCsv, previewSubscriptionsCsv } from "../storage/subscriptionsCsv";
 import { App, Modal, Notice, Setting } from "obsidian";
-import { Channel, Collection, VideoItem, WatchStatus } from "../types/models";
+import {
+  Channel,
+  Collection,
+  getChannelCollectionIds,
+  VideoFilterOverride,
+  VideoItem,
+  WatchStatus,
+} from "../types/models";
 import { OpenTubeStore } from "../storage/store";
 import { ChannelResolver } from "../network/channelResolver";
 import { RefreshService } from "../services/refreshService";
@@ -22,9 +34,73 @@ import {
   previewSubscriptionsOpml,
 } from "../storage/importExport";
 
+function renderCollectionMembershipPicker(
+  parentEl: HTMLElement,
+  store: OpenTubeStore,
+  initialIds: readonly string[],
+  onChange: (ids: string[]) => void,
+): void {
+  const collections = typeof store.listCollections === "function" ? store.listCollections() : [];
+  let selectedIds = [...new Set(initialIds.filter((id) => collections.some((c) => c.id === id)))];
+
+  let dropdownRef: { setValue(v: string): unknown } | undefined;
+  new Setting(parentEl)
+    .setName(t("subCollections"))
+    .setDesc(t("subCollectionsHelp"))
+    .addDropdown((dropdown) => {
+      dropdownRef = dropdown;
+      dropdown.addOption("", t("addMembership"));
+      for (const col of collections) {
+        dropdown.addOption(col.id, store.getCollectionPath(col.id));
+      }
+      dropdown.setValue("");
+      dropdown.onChange((val) => {
+        if (!val) return;
+        if (!selectedIds.includes(val)) {
+          selectedIds = [...selectedIds, val];
+          onChange([...selectedIds]);
+          renderChips();
+        }
+        dropdownRef?.setValue("");
+      });
+    });
+
+  const chipsWrap = parentEl.createDiv({ cls: "ot-collection-chips" });
+  const renderChips = () => {
+    chipsWrap.empty();
+    if (selectedIds.length === 0) {
+      chipsWrap.createSpan({ cls: "ot-collection-empty", text: t("subNone") });
+      return;
+    }
+    for (const cid of selectedIds) {
+      const pathLabel = store.getCollectionPath(cid) || cid;
+      const chip = chipsWrap.createSpan({
+        cls: "ot-collection-chip",
+        attr: { "data-collection-id": cid },
+      });
+      chip.createSpan({ text: pathLabel });
+      const removeBtn = chip.createEl("button", {
+        cls: "ot-chip-remove",
+        text: "×",
+        attr: {
+          type: "button",
+          "aria-label": formatMessage("removeFromCollection", { collection: pathLabel }),
+          title: formatMessage("removeFromCollection", { collection: pathLabel }),
+        },
+      });
+      removeBtn.addEventListener("click", () => {
+        selectedIds = selectedIds.filter((id) => id !== cid);
+        onChange([...selectedIds]);
+        renderChips();
+      });
+    }
+  };
+  renderChips();
+}
+
 export class AddChannelModal extends Modal {
   private input = "";
-  private collectionId: string | null = null;
+  private collectionIds: string[] = [];
   private excludeShorts: boolean;
   private busy = false;
 
@@ -70,19 +146,9 @@ export class AddChannelModal extends Modal {
         window.setTimeout(() => text.inputEl.focus(), 20);
       });
 
-    const collections = this.store.listCollections();
-    new Setting(contentEl)
-      .setName(t("subCollection"))
-      .setDesc(t("subOrganize"))
-      .addDropdown((dropdown) => {
-        dropdown.addOption("", t("subNone"));
-        for (const col of collections) {
-          dropdown.addOption(col.id, this.store.getCollectionPath(col.id));
-        }
-        dropdown.onChange((val) => {
-          this.collectionId = val || null;
-        });
-      });
+    renderCollectionMembershipPicker(contentEl, this.store, this.collectionIds, (ids) => {
+      this.collectionIds = ids;
+    });
 
     new Setting(contentEl)
       .setName(t("subExclude"))
@@ -129,7 +195,9 @@ export class AddChannelModal extends Modal {
         title: resolved.title,
         handle: resolved.handle,
         excludeShorts: resolved.excludeShorts,
-        collectionId: this.collectionId ?? undefined,
+        ...(this.collectionIds.length > 0
+          ? { collectionIds: this.collectionIds, collectionId: this.collectionIds[0] }
+          : {}),
       });
 
       let refreshResult;
@@ -277,7 +345,11 @@ export class CollectionModal extends Modal {
 
 export class ChannelSettingsModal extends Modal {
   private title: string;
-  private collectionId: string | null;
+  private collectionIds: string[];
+  private readonly initialCollectionIds: string[];
+  private includeText: string;
+  private excludeText: string;
+  private previewedFilterSig: string;
   private excludeShorts: boolean;
   private paused: boolean;
   private favorite: boolean;
@@ -292,7 +364,15 @@ export class ChannelSettingsModal extends Modal {
   ) {
     super(app);
     this.title = channel.title;
-    this.collectionId = channel.collectionId;
+    const cols = typeof store.getData === "function" ? store.getData().collections : undefined;
+    this.collectionIds = getChannelCollectionIds(channel, cols);
+    this.initialCollectionIds = [...this.collectionIds];
+    this.includeText = formatFilterTerms(channel.includeTerms);
+    this.excludeText = formatFilterTerms(channel.excludeTerms);
+    this.previewedFilterSig = JSON.stringify([
+      parseFilterTerms(channel.includeTerms),
+      parseFilterTerms(channel.excludeTerms),
+    ]);
     this.excludeShorts = channel.excludeShorts;
     this.paused = Boolean(channel.paused);
     this.favorite = Boolean(channel.favorite);
@@ -329,16 +409,77 @@ export class ChannelSettingsModal extends Modal {
       });
     });
 
-    new Setting(contentEl).setName(t("subCollection")).addDropdown((dropdown) => {
-      dropdown.addOption("", t("subNone"));
-      for (const col of this.store.listCollections()) {
-        dropdown.addOption(col.id, this.store.getCollectionPath(col.id));
-      }
-      dropdown.setValue(this.collectionId ?? "");
-      dropdown.onChange((val) => {
-        this.collectionId = val || null;
-      });
+    renderCollectionMembershipPicker(contentEl, this.store, this.collectionIds, (ids) => {
+      this.collectionIds = ids;
     });
+
+    contentEl.createEl("h3", { text: t("filterTitleHeading") });
+    new Setting(contentEl)
+      .setName(t("filterInclude"))
+      .setDesc(t("filterIncludeHint"))
+      .addText((field) => {
+        field.inputEl.setAttribute("aria-label", t("filterInclude"));
+        field
+          .setPlaceholder(t("filterIncludePlaceholder"))
+          .setValue(this.includeText)
+          .onChange((val) => {
+            this.includeText = val;
+          });
+      });
+
+    new Setting(contentEl)
+      .setName(t("filterExclude"))
+      .setDesc(t("filterExcludeHint"))
+      .addText((field) => {
+        field.inputEl.setAttribute("aria-label", t("filterExclude"));
+        field
+          .setPlaceholder(t("filterExcludePlaceholder"))
+          .setValue(this.excludeText)
+          .onChange((val) => {
+            this.excludeText = val;
+          });
+      });
+
+    const filterPreviewEl = contentEl.createDiv({
+      cls: "opentube-modal-status ot-filter-preview",
+      attr: { role: "status" },
+    });
+    const currentFilterSig = () =>
+      JSON.stringify([parseFilterTerms(this.includeText), parseFilterTerms(this.excludeText)]);
+    const renderFilterPreview = (requireSecondConfirm = false) => {
+      const includeTerms = parseFilterTerms(this.includeText);
+      const excludeTerms = parseFilterTerms(this.excludeText);
+      this.previewedFilterSig = JSON.stringify([includeTerms, excludeTerms]);
+      if (typeof this.store.getData !== "function") return;
+      const preview = previewChannelFilter(this.store.getData(), this.channel.id, {
+        includeTerms,
+        excludeTerms,
+      });
+      const summary = formatMessage("filterPreviewSummary", {
+        total: preview.total,
+        visible: preview.visible,
+        hidden: preview.hidden,
+        kept: preview.protectedKept + preview.manualKept,
+      });
+      const sample =
+        preview.hidden > 0
+          ? " " +
+            formatMessage("filterPreviewHiddenSample", {
+              titles: preview.hiddenVideos
+                .slice(0, 5)
+                .map((v) => v.title)
+                .join(", "),
+            })
+          : " " + t("filterPreviewNoneHidden");
+      const prompt = requireSecondConfirm ? " " + t("filterPreviewRequired") : "";
+      filterPreviewEl.setText(summary + sample + prompt);
+    };
+
+    new Setting(contentEl).addButton((btn) =>
+      btn.setButtonText(t("filterPreviewBtn")).onClick(() => {
+        renderFilterPreview(false);
+      }),
+    );
 
     if (!playlist) new Setting(contentEl)
       .setName(t("subShorts"))
@@ -387,14 +528,35 @@ export class ChannelSettingsModal extends Modal {
       )
       .addButton(b => b.setButtonText(t("subOnly")).onClick(async () => {
         if (source !== original) { new Notice(t("subVerify")); return; }
-        await this.store.updateChannel(this.channel.id, {title:this.title, collectionId:this.collectionId,
-          intervalMinutes, excludeShorts:this.excludeShorts, paused:this.paused, favorite:this.favorite});
+        if (currentFilterSig() !== this.previewedFilterSig) {
+          renderFilterPreview(true);
+          new Notice(t("filterPreviewRequired"));
+          return;
+        }
+        const includeTerms = parseFilterTerms(this.includeText);
+        const excludeTerms = parseFilterTerms(this.excludeText);
+        await this.store.updateChannel(this.channel.id, {
+          title: this.title,
+          collectionId: this.collectionIds[0] ?? null,
+          collectionIds: this.collectionIds,
+          includeTerms,
+          excludeTerms,
+          intervalMinutes,
+          excludeShorts: this.excludeShorts,
+          paused: this.paused,
+          favorite: this.favorite,
+        });
         this.close();
       }))
       .addButton(b => b.setDisabled(playlist).setButtonText(t("subHistory")).onClick(() => {
         new HistoryModal(this.app, this.store, this.channel, this.refreshService).open();
       }))
       .addButton(b => b.setButtonText(t("subRefresh")).setCta().onClick(async () => {
+        if (currentFilterSig() !== this.previewedFilterSig) {
+          renderFilterPreview(true);
+          new Notice(t("filterPreviewRequired"));
+          return;
+        }
         b.setDisabled(true);
         try {
           const changed = source !== original;
@@ -412,8 +574,15 @@ export class ChannelSettingsModal extends Modal {
             ? previous.excludeShorts : target?.excludeShorts ?? this.excludeShorts;
           const oldMode = previous?.excludeShorts;
           if (!previous) {
-            await this.store.addChannel({id, title: target!.title, handle:target!.handle,
-              excludeShorts, collectionId:this.collectionId ?? undefined});
+            await this.store.addChannel({
+              id,
+              title: target!.title,
+              handle: target!.handle,
+              excludeShorts,
+              ...(this.collectionIds.length > 0
+                ? { collectionIds: this.collectionIds, collectionId: this.collectionIds[0] }
+                : {}),
+            });
           } else if (excludeShorts !== oldMode) {
             await this.store.updateChannel(id, {excludeShorts});
           }
@@ -427,8 +596,27 @@ export class ChannelSettingsModal extends Modal {
             throw error;
           }
           if (id === this.channel.id) {
-            await this.store.updateChannel(id, {title:this.title, collectionId:this.collectionId,
-              intervalMinutes, paused:this.paused, favorite:this.favorite, handle:target?.handle});
+            const collectionsChanged =
+              JSON.stringify(this.collectionIds) !== JSON.stringify(this.initialCollectionIds);
+            const includeTerms = parseFilterTerms(this.includeText);
+            const excludeTerms = parseFilterTerms(this.excludeText);
+            const filtersEdited =
+              JSON.stringify(includeTerms) !== JSON.stringify(this.channel.includeTerms ?? []) ||
+              JSON.stringify(excludeTerms) !== JSON.stringify(this.channel.excludeTerms ?? []);
+            await this.store.updateChannel(id, {
+              title: this.title,
+              collectionId: this.collectionIds[0] ?? null,
+              ...(collectionsChanged || Array.isArray(this.channel.collectionIds)
+                ? { collectionIds: this.collectionIds }
+                : {}),
+              ...(filtersEdited || this.channel.includeTerms || this.channel.excludeTerms
+                ? { includeTerms, excludeTerms }
+                : {}),
+              intervalMinutes,
+              paused: this.paused,
+              favorite: this.favorite,
+              handle: target?.handle,
+            });
           }
           this.select(id);
           new Notice(formatMessage("refreshDone",{channel:result.channelTitle,count:result.newVideosCount}));
@@ -443,6 +631,8 @@ const germanCounts = {
   "new channel": ["neuer Kanal", "neue Kanäle"],
   "new video": ["neues Video", "neue Videos"],
   "status conflict": ["Statuskonflikt", "Statuskonflikte"],
+  "channel filter conflict": ["abweichender Kanalfilter", "abweichende Kanalfilter"],
+  "collection membership conflict": ["abweichende Sammlungszuordnung", "abweichende Sammlungszuordnungen"],
   "new collection": ["neue Sammlung", "neue Sammlungen"],
   "new course": ["neuer Kurs", "neue Kurse"],
   "course order conflict": ["abweichende Kursreihenfolge", "abweichende Kursreihenfolgen"],
@@ -544,6 +734,17 @@ export class ImportExportModal extends Modal {
       .addToggle((toggle) => {
         toggle.setValue(false).onChange((v) => {
           restoreCourseOrder = v;
+          reset();
+        });
+      });
+
+    let restoreChannelSettings = false;
+    new Setting(contentEl)
+      .setName(t("restoreChannelSettings"))
+      .setDesc(t("restoreChannelSettingsHelp"))
+      .addToggle((toggle) => {
+        toggle.setValue(false).onChange((v) => {
+          restoreChannelSettings = v;
           reset();
         });
       });
@@ -651,14 +852,24 @@ export class ImportExportModal extends Modal {
                     importCount(preview.videos, "new video"),
                     importCount(preview.conflicts, "status conflict"),
                   ];
+                  if (review.filterConflicts > 0) {
+                    summaryParts.push(importCount(review.filterConflicts, "channel filter conflict"));
+                  }
+                  if (review.membershipConflicts > 0) {
+                    summaryParts.push(importCount(review.membershipConflicts, "collection membership conflict"));
+                  }
                   if (review.courses > 0) summaryParts.push(importCount(review.courses, "new course"));
                   if (review.courseOrders > 0) summaryParts.push(importCount(review.courseOrders, "course order conflict"));
                   if (review.notes > 0) summaryParts.push(importCount(review.notes, "restored note link"));
+                  const channelInfo = review.channelConflicts > 0
+                    ? " " + (restoreChannelSettings ? t("useBackupChannelSettings") : t("keepChannelSettings"))
+                    : "";
                   const orderInfo = review.courseOrders > 0
                     ? " " + (restoreCourseOrder ? t("useBackupCourseOrder") : t("keepCourseOrder"))
                     : "";
                   statusEl.setText(`${summaryParts.join(" · ")}. ` +
                     (overwriteStatus ? t("useBackup") : t("keepLocal")) +
+                    channelInfo +
                     orderInfo +
                     t("untouchedFiles"));
                   reviewed = raw;
@@ -668,6 +879,7 @@ export class ImportExportModal extends Modal {
                 const res = await importLibraryJson(this.store, raw, {
                   overwriteExistingStatus: overwriteStatus,
                   restoreCourseOrder,
+                  restoreChannelSettings,
                   validatePreview,
                 });
                 message = formatBackupResultMessage(res);
@@ -734,6 +946,8 @@ export interface VideoDetailCallbacks {
   drafts: VideoDrafts;
   onMetadata(format?: Format, seconds?: number): Promise<void>;
   onTranscript?(video: VideoItem): void;
+  onDownloadTranscript?(video: VideoItem): Promise<unknown> | void;
+  onFilterOverrideChange?(video: VideoItem, override: VideoFilterOverride | null): Promise<void>;
   onChoosePlayer(video: VideoItem): void;
   onStatusChange(video: VideoItem, status: WatchStatus): Promise<void>;
   onToggleWatchLater(video: VideoItem): Promise<void>;
@@ -828,13 +1042,35 @@ export class VideoDetailModal extends Modal {
     }
 
     if (this.callbacks.onTranscript) {
-      new Setting(contentEl).setName(t("transcript"))
+      const trSetting = new Setting(contentEl)
+        .setName(t("transcript"))
         .setDesc(t("importHint"))
         .addButton(b => b.setButtonText(t("transcript")).onClick(() => this.callbacks.onTranscript?.(this.video)));
+      if (this.callbacks.onDownloadTranscript) {
+        trSetting.addButton(b =>
+          b.setButtonText(t("downloadTranscript")).onClick(() => {
+            void this.callbacks.onDownloadTranscript?.(this.video);
+          }),
+        );
+      }
     }
     showDraftReview(contentEl,this.callbacks.drafts,this.video.id);
     contentEl.createEl("small",{text:this.callbacks.drafts.enabled ? t("recoveryActive") : t("memory")});
     researchTools(contentEl,notesArea,draft.update);
+    if (this.callbacks.onFilterOverrideChange) {
+      new Setting(contentEl)
+        .setName(t("detailVisibility"))
+        .addDropdown((dd) => {
+          dd.addOption("", t("visibilityAuto"));
+          dd.addOption("keep", t("keepVideo"));
+          dd.addOption("hide", t("hideVideo"));
+          dd.setValue(this.video.filterOverride ?? "");
+          dd.onChange(async (val) => {
+            const next = val === "keep" || val === "hide" ? val : null;
+            await this.callbacks.onFilterOverrideChange?.(this.video, next);
+          });
+        });
+    }
     new Setting(contentEl)
       .setName(t("detailViewing"))
       .setDesc(t("detailLocal"))

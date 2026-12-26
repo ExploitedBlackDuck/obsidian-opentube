@@ -50,19 +50,21 @@ Opt-in draft recovery is in the Lab preview. On Mac, reloading Obsidian restored
 
 ## Proposed 2027 milestones
 
+Odd minor versions are development builds. Even minor versions are stable releases. The public desktop 2.5.0-beta.2 covers course import. The four enhancements below are available for testing in 2.5.0-beta.3 for 2.6.0. Test fresh installs and upgrades from 2.4.1 on macOS, Windows and Linux before promoting the desktop build. Keep the iPad test kit separate.
+
 These windows guide development. They aren't release commitments. The version numbers refer to the Obsidian plugin. Keep the Rust app on its own schedule.
 
 | Window | Milestone | Result a tester should see |
 | --- | --- | --- |
 | First after 2.4.1 | iPad beta · highest priority | Install in an isolated vault, capture by touch and reopen the saved moment on a real iPad |
-| January | Desktop · Full public playlist import | Import older lessons in playlist order and resume a course without losing notes or watched status |
+| January target | 2.6.0 desktop · Full public playlist import | Import older lessons in playlist order and resume a course without losing notes or watched status |
 | Q1 | Desktop follow-up · Take notes on one video | Start from a link, save a timestamp, reopen the same note and recover an unfinished draft |
-| Q2 | 2.5.0 · Organize, review and cite | Filter videos, put a channel in several collections, download timed captions with optional yt-dlp and quote a passage |
+| January target | 2.6.0 · Organize, review and cite | Filter videos, put a channel in several collections, download timed captions with optional yt-dlp and quote a passage |
 | Q2 | Lecture review experiment | Find a passage in one course and return to the saved explanation the next day |
 | Q2–Q4 | German localization | Use the core workflow in German, with English fallback and unchanged vault files |
 | Q3 | PocketTube import and optional sync | Import a backup once or opt in to ongoing updates from PocketTube to OpenTube |
-| Q3 | 2.6 · Keep a local copy | Attach an existing video and play it offline at the right timestamp |
-| Q4 | 2.7 · Work across devices | Repeat the workflow on tested tablets and desktops, including a vault missing its local media |
+| Q3 | Keep a local copy | Attach an existing video and play it offline at the right timestamp |
+| Q4 | Work across devices | Repeat the workflow on tested tablets and desktops, including a vault missing its local media |
 
 ### January · Import a public playlist as a course
 
@@ -100,15 +102,15 @@ Before release, confirm a tester can find a quotation, cite it once and return t
 2. **Test course filters.** Put the same phrase in two courses using synthetic transcripts. Search one collection and confirm only its matches appear. Clear the filter to recover both courses. Open a timed match and verify that the draft survives. Keep untimed results readable without inventing timestamps.
 3. **Decide after testing.** Ask which approach made it easier to find the explanation the next day. Only pursue a separate study mode if the existing controls and optional template leave a specific gap.
 
-#### 2.5.0 · Select videos and organize channels
+#### 2.6.0 · Select videos and organize channels
 
 - **Selective video filtering.** A [digital art learner](https://www.reddit.com/r/ObsidianMD/comments/1yo9vhi/comment/19ue19h9g08e8/) wants tutorials without product reviews. Offer per-channel include and exclude terms, a preview, and individual keep or hide controls. Evaluate an optional 30-video display limit. Keep filters reversible, preserve notes, saved items and history, and test that hidden videos stay hidden after refresh.
 - **Multiple collections per channel.** A [reader organizing channels by topic](https://www.reddit.com/r/ObsidianMD/comments/1yo9vhi/comment/19ue019xnyykl/) described grouping channels by their own interests. Allow one channel in several collections, including nested ones. Migrate existing assignments, deduplicate refreshes and parent counts, and keep a single viewing history. Removing membership must leave the channel and other memberships intact. Test backup, restore and repeated PocketTube imports.
 - **December 20 follow-up.** The reader confirmed that multiple memberships would help. Test a channel in both Tech and Python. One refresh should produce one video and one note across both views. Ask whether they also want to file just one woodworking tutorial without adding the whole channel. Treat per-video filing as a separate question.
 
-#### 2.5.0 · Automatic transcript downloads on desktop
+#### 2.6.0 · Automatic transcript downloads on desktop
 
-OpenTube 2.4.1 keeps manual import. For 2.5.0, add **Download transcript** for the current video. Offer **Automatically download missing transcripts when I open a video** as a separate choice, off by default. Explain that this contacts YouTube and that vault sync can copy saved captions. Never fetch captions during startup, feed refresh or library browsing.
+OpenTube 2.4.1 keeps manual import. For 2.6.0, add **Download transcript** for the current video. Offer **Automatically download missing transcripts when I open a video** as a separate choice, off by default. Explain that this contacts YouTube and that vault sync can copy saved captions. Never fetch captions during startup, feed refresh or library browsing.
 
 - Use a separately installed [yt-dlp](https://github.com/yt-dlp/yt-dlp). Reuse the extractor’s caption-only workflow without its plain-text cleanup. Prefer creator captions in the selected language, then try automatic captions. Keep WebVTT timestamps for search, jumps and quotes. Don't download audio or video.
 - Check for an existing transcript by video ID before requesting captions and again before saving. Share concurrent requests. Pass validated, size-limited UTF-8 captions through the existing Markdown importer. Never overwrite edits. Clean up temporary files on cancellation and failure.
@@ -137,7 +139,7 @@ A [Reddit follow-up](https://www.reddit.com/r/ObsidianMD/comments/1yo9vhi/commen
 
 1. **Experimental preview in 2.3.2.** Read a subscription backup, show the group hierarchy and counts, and wait for confirmation. Keep existing subscriptions in place. Verify a recovery copy before merging. The [preview guide](PREVIEW.md#pockettube-import-experimental) explains how repeated memberships work.
 2. **Before community release.** Verify a current browser export made with disposable groups. Compare group paths, empty groups, duplicate memberships and channel IDs before and after a second import. Check desktop and mobile file pickers. Ask testers for redacted examples only.
-3. **Use the 2.5.0 membership model.** Preserve every group for a channel when available. Verify repeated imports and nested counts before enabling sync.
+3. **Use the 2.6.0 membership model.** Preserve every group for a channel when available. Verify repeated imports and nested counts before enabling sync.
 
 #### Ongoing one-way sync
 
@@ -174,7 +176,7 @@ Before release, disconnect the test device, open a previously linked file, jump 
 
 #### Q3 2027 · Evaluate optional yt-dlp video downloads
 
-Downloading video files is a separate research question for the 2.6 local media work. It isn't a feature commitment or part of 2.4.1. A community member already runs yt-dlp in a terminal and wants notes to point to files in a separate directory.
+Downloading video files is a separate research question for the later local media work. It isn't a feature commitment or part of 2.4.1. A community member already runs yt-dlp in a terminal and wants notes to point to files in a separate directory.
 
 Compare linking an existing file with an explicit, one-video action using a separately installed [yt-dlp](https://github.com/yt-dlp/yt-dlp). Start with authorized test media. Check whether users need a download button once they can link and relink files. Keep the original URL, video ID and timestamp links usable without any external tool.
 
@@ -196,7 +198,7 @@ Use the [desktop testing guide](COMMUNITY_TESTING.md) for the public baseline. L
 ## Release decisions
 
 - Keep subscriptions, local history, Markdown, Bases, optional thumbnails and OpenMarks working. No sign-in, new telemetry or mandatory API key.
-- Don't infer external player positions. Keep 2.4.1 caption import manual. Require explicit opt-in for 2.5.0 automatic retrieval and limit it to captions users have permission to save. Explain how folders and sync affect privacy.
+- Don't infer external player positions. Keep 2.4.1 caption import manual. Require explicit opt-in for 2.6.0 automatic retrieval and limit it to captions users have permission to save. Explain how folders and sync affect privacy.
 - Treat copied citation syntax separately from a live Zotero library connection. Don't create bibliography records without explicit user action.
 - Before each release run unit, type, build, security and restore checks. Verify the compiled plugin in a disposable vault. Verify real players and device behavior separately. Keep public 2.0.1 available until release approval.
 - After launch review missing search results, time to first saved note, lost drafts, broken links and repeated feature requests from voluntary reports. Record version, device and reproduction steps without private vault data.
@@ -267,3 +269,5 @@ The button now reads **Capture time**. The editable field keeps the previous dra
 A 450 ms delay alone missed two paused seeks. The revised build allows up to 1.5 seconds for a changed position when the paused sample is old. An unchanged pause can still be captured. If the player hasn't reported a seek within that window, OpenTube can't distinguish it from an unchanged pause.
 
 In Obsidian 1.15.1 on macOS, immediate captures matched YouTube at 8:33, 1:24 and 13:35. Three successive seeks ended at 5:42 and captured 5:42. During playback the target was 10:10 and the field held 10:10 as the clock advanced to 10:11. This test used the same 17:06 video. The draft was cleared without saving.
+
+[Desktop 2.6 acceptance checks](QA-2.6.md)

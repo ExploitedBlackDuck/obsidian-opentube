@@ -2,13 +2,25 @@
 
 You can search imported captions in OpenTube 2.4.1 on desktop. If you already have OpenTube installed, skip to the [worked example](#find-a-word-across-videos).
 
+## Optional desktop downloads in development
+
+The public 2.5.0-beta.2 still uses manual import. 2.5.0-beta.3 supports optional caption retrieval with a local copy of yt-dlp. OpenTube doesn't install it. Use only captions you have permission to save. A download sends the video ID to YouTube. Saved transcripts are ordinary vault files and may sync to your other devices.
+
+1. Open OpenTube settings on desktop. Enter the full path to your own yt-dlp executable. Choose English or German. Enable **Allow local yt-dlp caption downloads on this device**. These choices stay on this device.
+2. Open a video's details and choose **Download transcript**. You can also enter the URL in **Import transcript** and choose the language there. OpenTube looks for creator captions first and then tries automatic captions.
+3. If you want downloads on playback, enable **Automatically download missing transcripts when I open a video**. Browsing and refreshing feeds won't trigger downloads. Turn off permission to disable future downloads.
+
+OpenTube keeps one transcript per video. If you request two languages at once, the first download continues. To change languages after it finishes, move the existing transcript outside the transcript folder first. A failed download won't save partial captions. If YouTube rate-limits the request, wait before trying again or use manual import.
+
+Review the saved text before quoting it. Automatic captions can contain errors. Automatic retrieval when opening videos is a separate choice and starts off. Existing transcripts should remain untouched. If captions are unavailable, use the paste or file steps below.
+
 ## Install in a test vault
 
 Create an empty desktop vault. Go to **Settings → Community plugins → Browse**. Search for **OpenTube**, install it and select **Enable**. For a manual installation, follow the [installation guide](../README.md#install-opentube).
 
 ## Find a word across videos
 
-OpenTube searches captions you've saved in your vault. It doesn't download them. Use text you have permission to keep. The following example uses fictional captions in a test vault.
+OpenTube searches captions you've saved in your vault. Search works offline. Use text you have permission to keep. The following example uses fictional captions in a test vault.
 
 From the dashboard, choose **…** beside **Refresh All**, then **Search transcripts → Import transcript**. Enter your own video link. Paste timestamped text like this or choose a subtitle file.
 
@@ -37,7 +49,7 @@ Choose **1:23** to open the source on YouTube. Choose **Open Markdown** to read 
 
 In **Video details**, choose **Transcript**. You can also open the command palette and choose **OpenTube: Import transcript**. Paste a YouTube link or video ID and enter a title. You don't need to subscribe to the channel.
 
-Copy text from YouTube’s **Show transcript** panel with timestamps visible, or choose a UTF-8 TXT, SRT or WebVTT file. Only import captions you have permission to keep. Choose **Save Markdown**. The plugin doesn't fetch captions or send your text to a transcription service.
+Copy text from YouTube’s **Show transcript** panel with timestamps visible, or choose a UTF-8 TXT, SRT or WebVTT file. Only import captions you have permission to keep. Choose **Save Markdown**. Manual import works without a helper or transcription service.
 
 Both common timestamp layouts work. For example, try these fictional captions.
 
@@ -55,7 +67,8 @@ Files can be up to 2 MB and 20,000 passages. Subtitle start times round down to 
 2. Type **public records** and press Enter. The phrase can span adjacent captions. Search ignores capitalization and extra spaces. Use **Next** for additional pages of 50 results.
 3. Click **1:23** to open YouTube at the start of the match. **Open Markdown** opens the local file instead.
 4. Choose **Extract passage**. Add surrounding captions with **+ Earlier** or **+ Later**. Select just the words you want, or leave the passage unselected to keep it all. Selecting only “records changed in March” makes the source link start at **1:25**.
-5. **Choose note…** appends the quote and source link to an existing Markdown note. **Save to video note** creates or updates the tracked video’s note. From the separate transcript library, an untracked video saves to **OpenTube/Excerpts/**. Repeating an identical excerpt in the same note is blocked.
+5. In beta.3, check the source title. You can supply your own citation key such as `smith2026`. Choose `[@smith2026]` for Pandoc or `@smith2026` for a bare key. OpenTube links the passage to YouTube. You supply any corresponding bibliography entry.
+6. **Choose note…** appends the quote and source link to an existing Markdown note. **Save to video note** creates or updates the tracked video’s note. From the separate transcript library, an untracked video saves to **OpenTube/Excerpts/**. Repeating an identical excerpt in the same note is blocked.
 
 ## Storage and privacy
 

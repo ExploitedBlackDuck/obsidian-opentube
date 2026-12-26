@@ -1,11 +1,28 @@
-import { actionMessage as message, passages, t } from "./i18n";
+import { actionMessage as message, formatMessage, passages, t } from "./i18n";
 import { openNote } from "./openNote";
 import { App, FuzzySuggestModal, Modal, Notice, TFile } from "obsidian";
 import type OpenTubePlugin from "../main";
 import { ObsidianVaultAdapter } from "../services/noteService";
+import type { CaptionLanguage } from "../storage/captionPrefs";
+import { isDesktopCaptionSupported } from "../services/ytDlpCaptions";
 import { clock } from "../services/videoFormat";
-import { appendQuote, folder, matches, jump, maxInput, maxMarkdown, pageSize, parseTranscript, pathFor,
-  quote, readTranscript, saveTranscript, searchTranscripts, videoId } from "../services/transcripts";
+import {
+  appendQuote,
+  folder,
+  matches,
+  jump,
+  maxInput,
+  maxMarkdown,
+  pageSize,
+  parseTranscript,
+  pathFor,
+  quote,
+  readTranscript,
+  saveTranscript,
+  searchTranscripts,
+  selectionStartSeconds,
+  videoId,
+} from "../services/transcripts";
 import type { Result, Transcript } from "../services/transcripts";
 import type { VideoItem } from "../types/models";
 
@@ -63,6 +80,7 @@ export class TranscriptModal extends Modal {
   private query = "";
   private offset = 0;
   private videoFilter?: string;
+  private downloadAbort: AbortController | null = null;
   constructor(private readonly plugin: OpenTubePlugin, private readonly video?: PlayerVideo,
     private readonly importing = false, private readonly player?:PlayerReturn) {
     super(plugin.app);
@@ -84,7 +102,12 @@ export class TranscriptModal extends Modal {
       else this.library();
     } catch (e) { new Notice(message(e)); this.close(); }
   }
-  onClose() { this.generation++; this.contentEl.empty(); }
+  onClose() {
+    this.generation++;
+    this.downloadAbort?.abort();
+    this.downloadAbort = null;
+    this.contentEl.empty();
+  }
 
   private importForm() {
     const token = ++this.generation;
@@ -129,6 +152,104 @@ export class TranscriptModal extends Modal {
       this.offset = 0;
       this.library();
     },true);
+
+    if (isDesktopCaptionSupported() && this.plugin.captionDownloader) {
+      const prefs = this.plugin.captionPrefs?.get();
+      const langSelect = actions.createEl("select", {
+        cls: "opentube-select",
+        attr: { "aria-label": t("ytdlpLang") },
+      });
+      for (const [code, label] of [
+        ["en", t("ytdlpLangEn")],
+        ["de", t("ytdlpLangDe")],
+      ] as const) {
+        const opt = langSelect.createEl("option", { value: code, text: label });
+        if ((prefs?.language ?? "en") === code) opt.selected = true;
+      }
+
+      const cancelDlBtn = actions.createEl("button", {
+        text: t("cancelDownload"),
+        type: "button",
+      });
+      cancelDlBtn.hidden = true;
+      cancelDlBtn.onclick = () => {
+        this.downloadAbort?.abort();
+      };
+
+      const dlBtn = actions.createEl("button", {
+        text: t("downloadTranscript"),
+        type: "button",
+      });
+      dlBtn.onclick = () => {
+        if (dlBtn.disabled) return;
+        let id: string;
+        try {
+          id = videoId(url.value);
+        } catch (err) {
+          const msg = message(err);
+          status.textContent = msg;
+          new Notice(msg);
+          return;
+        }
+        const resolvedTitle = (
+          title.value.trim() ||
+          this.plugin.store.getVideo(id)?.title ||
+          id
+        ).slice(0, 300);
+        const chosenLang: CaptionLanguage = langSelect.value === "de" ? "de" : "en";
+        this.plugin.captionPrefs?.update({ language: chosenLang });
+
+        const ctrl = new AbortController();
+        this.downloadAbort?.abort();
+        this.downloadAbort = ctrl;
+        dlBtn.disabled = save.disabled = langSelect.disabled = true;
+        cancelDlBtn.hidden = false;
+        status.textContent = t("downloadingTranscript");
+
+        void this.plugin.captionDownloader
+          .download(id, resolvedTitle, {
+            signal: ctrl.signal,
+            language: chosenLang,
+          })
+          .then((res) => {
+            const noticeText =
+              res.status === "exists"
+                ? t("sameTranscript")
+                : formatMessage(
+                    res.source === "manual" ? "downloadedManual" : "downloadedAuto",
+                    { path: res.path },
+                  );
+            new Notice(noticeText);
+            if (token !== this.generation) return;
+            if (this.player) {
+              this.close();
+              this.player.refresh();
+              return;
+            }
+            this.videoFilter = id;
+            this.query = "";
+            this.offset = 0;
+            this.library();
+          })
+          .catch((err: unknown) => {
+            const errText = message(err);
+            if (token === this.generation) {
+              status.textContent = errText;
+            }
+            new Notice(errText);
+          })
+          .finally(() => {
+            if (this.downloadAbort === ctrl) {
+              this.downloadAbort = null;
+            }
+            if (token === this.generation) {
+              dlBtn.disabled = save.disabled = langSelect.disabled = false;
+              cancelDlBtn.hidden = true;
+            }
+          });
+      };
+    }
+
     if (!this.player) button(actions,t("browse"),() => {
       if (text.value.trim()) {
         new TranscriptModal(this.plugin).open();
@@ -246,17 +367,65 @@ export class TranscriptModal extends Modal {
     const root = this.contentEl;
     root.empty();
     this.setTitle(t("extract"));
-    root.createEl("h3",{text:doc.title});
+    const knownTitle =
+      doc.title && doc.title !== doc.id
+        ? doc.title
+        : this.plugin.store.getVideo(doc.id)?.title ||
+          (this.video?.title && this.video.title !== doc.id
+            ? this.video.title
+            : "YouTube video " + doc.id);
+    root.createEl("h3",{text:knownTitle});
     const source = root.createDiv({cls:"ot-tr-actions"});
     const part = root.createEl("textarea",{attr:{readonly:"",rows:"7","aria-label":t("passage")}});
-    const excerpt = () => quote(doc,range,{from:part.selectionStart,to:part.selectionEnd});
+    const metaBox = root.createDiv({ cls: "ot-tr-actions ot-quote-meta" });
+    const sourceTitleInput = metaBox.createEl("input", {
+      type: "text",
+      attr: {
+        "aria-label": t("quoteSourceTitle"),
+        placeholder: t("quoteSourceTitle"),
+        maxlength: "300",
+      },
+    });
+    sourceTitleInput.value = knownTitle;
+    const citeKeyInput = metaBox.createEl("input", {
+      type: "text",
+      attr: {
+        "aria-label": t("citeKey"),
+        placeholder: "@smith2026",
+        maxlength: "128",
+      },
+    });
+    const citeFormatSelect = metaBox.createEl("select", {
+      cls: "opentube-select",
+      attr: { "aria-label": t("quoteCiteFormat") },
+    });
+    citeFormatSelect.createEl("option", { value: "pandoc", text: t("quoteFormatPandoc") });
+    citeFormatSelect.createEl("option", { value: "bare", text: t("quoteFormatBare") });
+
+    const currentSelection = () => ({
+      from: part.selectionStart ?? 0,
+      to: part.selectionEnd ?? 0,
+    });
+    const renderSourceLink = () => {
+      source.empty();
+      link(source, doc.id, selectionStartSeconds(doc, range, currentSelection()));
+    };
+    for (const evtName of ["select", "keyup", "mouseup"] as const) {
+      part.addEventListener(evtName, renderSourceLink);
+    }
+
+    const excerpt = () =>
+      quote(doc, range, currentSelection(), {
+        title: sourceTitleInput.value,
+        citekey: citeKeyInput.value,
+        citeFormat: citeFormatSelect.value === "bare" ? "bare" : "pandoc",
+      });
     const controls = root.createDiv({cls:"ot-tr-actions"});
     const update = () => {
-      source.empty();
       controls.empty();
-      link(source,doc.id,doc.cues[range.first].start);
       part.value = doc.cues.slice(range.first,range.last+1).map(c=>c.text).join("\n");
       part.setSelectionRange(0,0);
+      renderSourceLink();
       if (range.first > 0) button(controls,t("earlier"),() => {range.first--;update();});
       if (range.last+1 < doc.cues.length) button(controls,t("later"),() => {range.last++;update();});
       if (range.first !== hit.first || range.last !== hit.last)
@@ -282,7 +451,7 @@ export class TranscriptModal extends Modal {
     let path: string;
     if (video) {
       const channel = this.plugin.store.getChannel(video.channelId);
-      const collection = channel?.collectionId ? this.plugin.store.getCollectionPath(channel.collectionId) : "";
+      const collection = channel ? this.plugin.store.getChannelCollectionPaths(channel.id) : [];
       const settings = this.plugin.store.getSettings();
       path = this.plugin.noteService.resolveNotePath(video,settings);
       if (path.toLowerCase().startsWith(folder.toLowerCase()+"/")) throw new Error(t("separate"));
@@ -308,7 +477,7 @@ export class TranscriptModal extends Modal {
 }
 
 // Read only the current video's local file, and only when the panel is open.
-export function playerTranscript(root:HTMLElement,plugin:OpenTubePlugin,video:PlayerVideo,seek:(seconds:number)=>void) {
+export function playerTranscript(root:HTMLElement,plugin:OpenTubePlugin,video:PlayerVideo,seek:(seconds:number)=>void): () => void {
   const files=new ObsidianVaultAdapter(plugin.app);
   const panel=root.createEl("details",{cls:"ot-player-transcript"});
   panel.createEl("summary",{text:t("searchPanel")});
@@ -319,6 +488,7 @@ export function playerTranscript(root:HTMLElement,plugin:OpenTubePlugin,video:Pl
   const list=panel.createDiv({cls:"ot-tr-results"});
   const nav=panel.createDiv({cls:"ot-tr-actions"});
   let generation=0, query="";
+  let panelAbort: AbortController | null = null;
   const run=async ():Promise<void>=>{
     const token=++generation;
     const current=()=>token===generation && panel.open && panel.isConnected;
@@ -334,6 +504,23 @@ export function playerTranscript(root:HTMLElement,plugin:OpenTubePlugin,video:Pl
       if (!exists) {
         status.textContent=t("missing");
         button(nav,t("importTitle"),()=>new TranscriptModal(plugin,video,true,{refresh}).open());
+        if (plugin.canDownloadCaptions?.()) {
+          button(nav, t("downloadTranscript"), async () => {
+            const ctrl = new AbortController();
+            panelAbort?.abort();
+            panelAbort = ctrl;
+            status.textContent = t("downloadingTranscript");
+            try {
+              await plugin.downloadVideoCaptions(video, { signal: ctrl.signal });
+              if (current()) refresh();
+            } catch (err) {
+              if (current()) status.textContent = message(err);
+              throw err;
+            } finally {
+              if (panelAbort === ctrl) panelAbort = null;
+            }
+          });
+        }
         return;
       }
       const doc=readTranscript(path,await files.read(path,maxMarkdown));
@@ -372,6 +559,7 @@ export function playerTranscript(root:HTMLElement,plugin:OpenTubePlugin,video:Pl
   panel.ontoggle=()=>{
     root.toggleClass("ot-search-open",panel.open);
     if (panel.open) {refresh();input.focus();}
-    else {generation++;list.empty();nav.empty();}
+    else {generation++;panelAbort?.abort();panelAbort=null;list.empty();nav.empty();}
   };
+  return refresh;
 }

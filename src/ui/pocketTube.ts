@@ -1,6 +1,7 @@
 import { Notice } from "obsidian";
 import { importPocketTube, pocketLimit, previewPocketTube } from "../storage/pocketTube";
 import type { OpenTubeStore } from "../storage/store";
+import { getChannelCollectionIds } from "../types/models";
 import { formatMessage, t } from "./i18n";
 
 export function pocketTubePanel(root:HTMLElement, store:OpenTubeStore) {
@@ -35,7 +36,9 @@ export function pocketTubePanel(root:HTMLElement, store:OpenTubeStore) {
       const {collections,channels}=preview.incoming;
       const counts=new Map<string,number>();
       for (const ch of Object.values(channels)) {
-        if (ch.collectionId) counts.set(ch.collectionId,(counts.get(ch.collectionId) ?? 0)+1);
+        for (const cid of getChannelCollectionIds(ch, collections)) {
+          counts.set(cid,(counts.get(cid) ?? 0)+1);
+        }
       }
       for (const c of Object.values(collections)) {
         let path=c.name;

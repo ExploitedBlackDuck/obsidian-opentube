@@ -60,7 +60,16 @@ export function previewPocketTube(store: OpenTubeStore, raw: string) {
     return id;
   }
 
-  const channels = new Map<string,{id:string;title:string;collectionId:string;excludeShorts:boolean}>();
+  const channels = new Map<
+    string,
+    {
+      id: string;
+      title: string;
+      collectionId: string;
+      collectionIds: string[];
+      excludeShorts: boolean;
+    }
+  >();
   const seen = new Set<string>();
   const excludeShorts = store.getSettings().excludeShortsByDefault;
   let skipped=0, repeated=0, existing=0;
@@ -68,10 +77,23 @@ export function previewPocketTube(store: OpenTubeStore, raw: string) {
     const collectionId = resolve(name);
     for (const id of list) {
       if (typeof id !== "string" || id !== id.trim() || !isValidChannelId(id)) {skipped++;continue;}
-      if (seen.has(id)) {repeated++;continue;}
+      if (seen.has(id)) {
+        repeated++;
+        const entry = channels.get(id);
+        if (entry && !entry.collectionIds.includes(collectionId)) {
+          entry.collectionIds.push(collectionId);
+        }
+        continue;
+      }
       seen.add(id);
       if (store.getChannel(id)) {existing++;continue;}
-      channels.set(id,{id,title:id,collectionId,excludeShorts});
+      channels.set(id,{
+        id,
+        title:id,
+        collectionId,
+        collectionIds:[collectionId],
+        excludeShorts,
+      });
     }
   }
   if (!seen.size) throw Error("No supported channel IDs");

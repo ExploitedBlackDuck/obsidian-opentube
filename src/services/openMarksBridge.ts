@@ -93,7 +93,11 @@ export class OpenMarksBridge {
 
   private pending = new Map<string, Promise<OpenMarksSaveResult>>();
 
-  async saveVideo(video: VideoItem, collectionPath: string, settings: OpenTubeSettings): Promise<OpenMarksSaveResult> {
+  async saveVideo(
+    video: VideoItem,
+    collectionPath: string | readonly string[],
+    settings: OpenTubeSettings,
+  ): Promise<OpenMarksSaveResult> {
     const key = JSON.stringify([video.id,settings.openMarksMode,settings.openMarksFolder,settings.openMarksEnabled]);
     const existing = this.pending.get(key);
     if (existing) return existing;
@@ -104,7 +108,7 @@ export class OpenMarksBridge {
 
   private async writeVideo(
     video: VideoItem,
-    collectionPath: string,
+    collectionInput: string | readonly string[],
     settings: OpenTubeSettings,
   ): Promise<OpenMarksSaveResult> {
     if (!settings.openMarksEnabled) {
@@ -119,12 +123,19 @@ export class OpenMarksBridge {
       throw new Error(`Cannot save invalid YouTube URL: ${video.url}`);
     }
 
+    const collectionPaths = (typeof collectionInput === "string" ? [collectionInput] : collectionInput)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    const collectionPath = collectionPaths[0] ?? "";
     const tags = [
       toObsidianTag(settings.openMarksTag || "openmarks"),
       "youtube",
     ];
-    if (collectionPath) {
-      tags.push(toObsidianTag(collectionPath));
+    for (const p of collectionPaths) {
+      const colTag = toObsidianTag(p);
+      if (colTag && !tags.includes(colTag)) {
+        tags.push(colTag);
+      }
     }
 
     const payload: OpenMarksBookmarkInput = {

@@ -16,6 +16,7 @@ import {
   Channel,
   Collection,
   DateRangeFilter,
+  getChannelCollectionIds,
   LibraryCounts,
   SidebarSection,
   SortOrder,
@@ -335,7 +336,9 @@ export class OpenTubeDashboardView extends ItemView {
       label: t("allNav"),
       count: counts.all,
       active:
-        !this.isShortcutActive("new") && !this.isShortcutActive("watching") &&
+        !this.isShortcutActive("new") &&
+        !this.isShortcutActive("watching") &&
+        !this.isShortcutActive("hidden") &&
         this.controller.state.sidebarSection === "all" &&
         !this.controller.state.channelId &&
         !this.controller.state.collectionId,
@@ -346,10 +349,14 @@ export class OpenTubeDashboardView extends ItemView {
     });
 
     this.shortcuts = queueGroup.createDiv({cls:"opentube-shortcuts"});
-    for (const [status, label, count] of [
+    const shortcutDefs: Array<["new" | "watching" | "hidden", string, number]> = [
       ["new", t("newStatus"), counts.newTotal],
       ["watching", t("continueWatching"), counts.watching],
-    ] as const) {
+    ];
+    if ((counts.hiddenTotal ?? 0) > 0 || this.isShortcutActive("hidden")) {
+      shortcutDefs.push(["hidden", t("hiddenVideos"), counts.hiddenTotal ?? 0]);
+    }
+    for (const [status, label, count] of shortcutDefs) {
       const active = this.isShortcutActive(status);
       const chip = this.shortcuts.createEl("button", {
         text: label, attr: { "data-status": status, "aria-pressed": String(active), title: t("wholeLibrary") },
@@ -410,14 +417,22 @@ export class OpenTubeDashboardView extends ItemView {
     const collections = this.plugin.store.listCollections();
 
     const children = new Map<string | null, Collection[]>();
-    const members = new Map<string | null, Channel[]>();
+    const members = new Map<string, Channel[]>();
     for (const col of collections) {
       if (!children.has(col.parentId)) children.set(col.parentId, []);
       children.get(col.parentId)!.push(col);
     }
+    const rootChannels: Channel[] = [];
     for (const channel of channels) {
-      if (!members.has(channel.collectionId)) members.set(channel.collectionId, []);
-      members.get(channel.collectionId)!.push(channel);
+      const assignedIds = getChannelCollectionIds(channel, data.collections);
+      if (assignedIds.length === 0) {
+        rootChannels.push(channel);
+        continue;
+      }
+      for (const cid of assignedIds) {
+        if (!members.has(cid)) members.set(cid, []);
+        members.get(cid)!.push(channel);
+      }
     }
     const renderCollectionTree = (parentId: string | null, depth: number) => {
       const childCols = children.get(parentId) ?? [];
@@ -427,7 +442,7 @@ export class OpenTubeDashboardView extends ItemView {
           renderCollectionTree(col.id, depth + 1);
           const colChannels = members.get(col.id) ?? [];
           for (const ch of colChannels) {
-            this.renderChannelRow(colGroup, ch, depth + 1, counts);
+            this.renderChannelRow(colGroup, ch, depth + 1, counts, col);
           }
         }
       }
@@ -436,7 +451,6 @@ export class OpenTubeDashboardView extends ItemView {
     renderCollectionTree(null, 0);
 
     // Uncategorized channels
-    const rootChannels = channels.filter((ch) => ch.collectionId === null);
     if (rootChannels.length > 0) {
       if (collections.length > 0) {
         colGroup.createDiv({
@@ -546,6 +560,7 @@ export class OpenTubeDashboardView extends ItemView {
     channel: Channel,
     depth: number,
     counts: LibraryCounts,
+    inCollection?: Collection,
   ): void {
     const active = this.controller.state.channelId === channel.id;
     const isRefreshing = this.refreshState.activeChannelIds.has(channel.id);
@@ -600,6 +615,20 @@ export class OpenTubeDashboardView extends ItemView {
       evt.stopPropagation();
       this.editChannel(channel);
     });
+
+    if (inCollection) {
+      const colPath = this.plugin.store.getCollectionPath(inCollection.id) || inCollection.name;
+      const unlinkLabel = formatMessage("removeFromCollection", { collection: colPath });
+      const unlinkBtn = right.createEl("button", {
+        cls: "opentube-row-action ot-remove-membership",
+        attr: { "aria-label": unlinkLabel, title: unlinkLabel },
+      });
+      setIcon(unlinkBtn, "folder-minus");
+      unlinkBtn.addEventListener("click", (evt) => {
+        evt.stopPropagation();
+        void this.plugin.store.removeChannelFromCollection(channel.id, inCollection.id);
+      });
+    }
 
     row.addEventListener("click", () => {
       this.controller.selectChannel(channel.id);
@@ -797,6 +826,7 @@ export class OpenTubeDashboardView extends ItemView {
       ["watching", t("watching")],
       ["watched", t("watched")],
       ["watch_later", t("watchLater")],
+      ["hidden", t("hiddenVideos")],
     ];
     for (const [val, label] of statusOptions) {
       const opt = statusSelect.createEl("option", { value: val, text: label });
@@ -897,8 +927,17 @@ export class OpenTubeDashboardView extends ItemView {
     }
     this.bulkBar.createEl("button",{text:t("clear")}).onclick = () => choose([]);
     const picker = this.bulkBar.createEl("select",{attr:{"aria-label":t("bulk")}});
-    for (const [value,text] of [["",t("chooseAction")],["watched",t("bulkWatch")],["unwatched",t("bulkUnwatch")],
-      ["watching",t("markWatching")],["later",t("addLater")],["remove_later",t("removeLater")]]) {
+    for (const [value,text] of [
+      ["",t("chooseAction")],
+      ["watched",t("bulkWatch")],
+      ["unwatched",t("bulkUnwatch")],
+      ["watching",t("markWatching")],
+      ["later",t("addLater")],
+      ["remove_later",t("removeLater")],
+      ["keep",t("keepVideo")],
+      ["hide",t("hideVideo")],
+      ["reset_filter",t("resetVideoFilter")],
+    ]) {
       picker.createEl("option",{value,text});
     }
     const apply = this.bulkBar.createEl("button",{text:t("apply"),cls:"mod-cta"});
@@ -908,7 +947,10 @@ export class OpenTubeDashboardView extends ItemView {
       const ids = new Set(this.checked);
       apply.disabled = true;
       try {
-        const count = await this.plugin.store.bulkUpdate(ids, picker.value as WatchStatus | "later" | "remove_later");
+        const count = await this.plugin.store.bulkUpdate(
+          ids,
+          picker.value as WatchStatus | "later" | "remove_later" | "keep" | "hide" | "reset_filter",
+        );
       this.checked.clear();
       this.renderVideoList();
       new Notice(this.plugin.store.hasSaveError ? t("memoryOnly") : count === 1 ? t("updatedOne") : t("updated")+count+t("videoSuffix"));
@@ -1152,6 +1194,13 @@ export class OpenTubeDashboardView extends ItemView {
         },
       });
     }
+    if (video.filterOverride === "keep") {
+      metaRow.createSpan({ cls: "opentube-archived-tag", text: t("keptTag") });
+    } else if (video.filterOverride === "hide") {
+      metaRow.createSpan({ cls: "opentube-archived-tag", text: t("hiddenVideos") });
+    } else if (this.controller.state.status === "hidden") {
+      metaRow.createSpan({ cls: "opentube-archived-tag", text: t("filteredTag") });
+    }
 
     // Quick actions
     const actions = body.createDiv({ cls: "opentube-video-actions" });
@@ -1209,6 +1258,15 @@ export class OpenTubeDashboardView extends ItemView {
             drafts: this.plugin.drafts,
             onMetadata: (format, seconds) => this.plugin.store.setVideoMetadata(video.id,format,seconds),
             onTranscript: v => new TranscriptModal(this.plugin,v).open(),
+            onDownloadTranscript: this.plugin.canDownloadCaptions?.()
+              ? async (v) => {
+                  try { await this.plugin.downloadVideoCaptions(v); }
+                  catch (err) { new Notice(actionMessage(err)); }
+                }
+              : undefined,
+            onFilterOverrideChange: async (v, override) => {
+              await this.plugin.store.setVideoFilterOverride(v.id, override);
+            },
             onChoosePlayer: (v) => this.choosePlayer(v),
             onStatusChange: async (v, s) => {
               await this.plugin.store.setVideoStatus(v.id, s);
@@ -1228,6 +1286,36 @@ export class OpenTubeDashboardView extends ItemView {
       if (video.savedToOpenMarks) {
         menu.addItem(i => i.setTitle(t("removeBookmark")).setIcon("bookmark-minus")
           .onClick(() => new RemoveBookmarkModal(this.plugin,video).open()));
+      }
+      menu.addSeparator();
+      menu.addItem(i =>
+        i
+          .setTitle(t("keepVideo"))
+          .setChecked(video.filterOverride === "keep")
+          .onClick(() =>
+            void this.plugin.store.setVideoFilterOverride(
+              video.id,
+              video.filterOverride === "keep" ? null : "keep",
+            ),
+          ),
+      );
+      menu.addItem(i =>
+        i
+          .setTitle(t("hideVideo"))
+          .setChecked(video.filterOverride === "hide")
+          .onClick(() =>
+            void this.plugin.store.setVideoFilterOverride(
+              video.id,
+              video.filterOverride === "hide" ? null : "hide",
+            ),
+          ),
+      );
+      if (video.filterOverride) {
+        menu.addItem(i =>
+          i
+            .setTitle(t("resetVideoFilter"))
+            .onClick(() => void this.plugin.store.setVideoFilterOverride(video.id, null)),
+        );
       }
       menu.addSeparator();
       for (const status of ["watched","watching","unwatched","new"] as const) {
@@ -1457,10 +1545,13 @@ export class OpenTubeDashboardView extends ItemView {
         title:video.title, allow:"encrypted-media; picture-in-picture; fullscreen",
         referrerpolicy:"strict-origin-when-cross-origin", allowfullscreen:""
       }});
+      let refreshTranscriptPanel: (() => void) | undefined;
       const dispose = captureControls(playback,frame,video.id,
         entry => this.noteForLink(video,entry,false),this.plugin.drafts,modal.scope,this.plugin.store.getSettings().captureKey,
         () => this.plugin.noteService.savedMoments(video.id,this.plugin.store.getSettings(),this.plugin.store.getVideo(video.id)),
-        seek=>playerTranscript(modal.contentEl,this.plugin,video,seek));
+        seek => {
+          refreshTranscriptPanel = playerTranscript(modal.contentEl,this.plugin,video,seek);
+        });
       playback.createEl("p", {text:t("blocked")});
       playback.createEl("button",{text:t("browser")}).addEventListener("click", () => {
         modal.close();
@@ -1470,6 +1561,7 @@ export class OpenTubeDashboardView extends ItemView {
       modal.onClose = () => { dispose(); modal.contentEl.empty(); };
       modal.open();
       if (this.plugin.store.getVideo(video.id)) void this.plugin.store.recordVideoOpened(video.id);
+      this.plugin.maybeAutoDownloadCaptionsOnOpen?.(video, () => refreshTranscriptPanel?.());
   }
 
   private async openVideoOnYouTube(video: Pick<VideoItem,"id"|"title">): Promise<void> {
@@ -1477,6 +1569,7 @@ export class OpenTubeDashboardView extends ItemView {
     if (this.plugin.store.getVideo(video.id)) await this.plugin.store.recordVideoOpened(video.id);
     this.plugin.store.activity.record("browser");
     this.rootEl.ownerDocument.defaultView?.open(buildWatchUrl(video.id), "_blank", "noopener,noreferrer");
+    this.plugin.maybeAutoDownloadCaptionsOnOpen?.(video);
   }
 
   private async openNoteSafely(video: VideoItem): Promise<void> {
@@ -1490,15 +1583,13 @@ export class OpenTubeDashboardView extends ItemView {
     open = true,
   ): Promise<void> {
     const channel = this.plugin.store.getChannel(video.channelId);
-    const colPath = channel?.collectionId
-      ? this.plugin.store.getCollectionPath(channel.collectionId)
-      : "";
+    const colPaths = channel ? this.plugin.store.getChannelCollectionPaths(channel.id) : [];
     const settings = this.plugin.store.getSettings();
 
     const result = await this.plugin.noteService.createOrUpdateVideoNote(
       video,
       channel,
-      colPath,
+      colPaths,
       settings,
       personalNotes,
     );
@@ -1521,17 +1612,15 @@ export class OpenTubeDashboardView extends ItemView {
 
   private async saveToOpenMarks(video: VideoItem): Promise<void> {
     const channel = this.plugin.store.getChannel(video.channelId);
-    const colPath = channel?.collectionId
-      ? this.plugin.store.getCollectionPath(channel.collectionId)
-      : "";
+    const colPaths = channel ? this.plugin.store.getChannelCollectionPaths(channel.id) : [];
     try {
-      await this.saveBookmark(video,colPath);
+      await this.saveBookmark(video, colPaths);
     } catch (error) {
       new Notice(t("bookmarkError") + (error instanceof Error ? error.message : String(error)));
     }
   }
 
-  private async saveBookmark(video: VideoItem, colPath: string): Promise<void> {
+  private async saveBookmark(video: VideoItem, colPath: string | readonly string[]): Promise<void> {
     const res = await this.plugin.openMarksBridge.saveVideo(
       video,
       colPath,

@@ -39,9 +39,9 @@ function seconds(raw: string): number {
 }
 function subtitle(raw: string): string {
   return clean(raw.replace(/<v(?:\.[^ >]+)* ([^>\n]+)>/gi,"$1: ")
-    .replace(/<\/?(?:c|b|i|u|v|lang|ruby|rt|font)(?:[. ][^>\n]*)?>|<[\d:.]+>/gi,"")
-    .replace(/&(?:lt|gt|amp|nbsp|quot|#39);/g, s => ({
-      "&lt;":"<", "&gt;":">", "&amp;":"&", "&nbsp;":" ", "&quot;":'"', "&#39;":"'"}[s] ?? s)));
+    .replace(/<\/?(?:c|b|i|u|v|lang|ruby|rt|font)(?:[. ][^>\n]*)?>|<(?:\d{1,4}:[0-5]\d:[0-5]\d|\d{1,5}:[0-5]\d)(?:[.,]\d{1,3})?>/gi,"")
+    .replace(/&(?:lt|gt|amp|nbsp|quot|apos|#39|lrm|rlm);/gi, s => ({
+      "&lt;":"<", "&gt;":">", "&amp;":"&", "&nbsp;":" ", "&quot;":'"', "&apos;":"'", "&#39;":"'", "&lrm;":"", "&rlm;":""}[s.toLowerCase()] ?? s)));
 }
 function limit(text: string, max: number) {
   if (text.length > max || new TextEncoder().encode(text).length > max)
@@ -51,7 +51,10 @@ function limit(text: string, max: number) {
 export function parseTranscript(input: string, filename = ""): Cue[] {
   limit(input, maxInput);
   if (input.includes("\0")) throw new TranscriptError("trUtf");
-  const raw = input.replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n").trim();
+  const normalized = input.replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n");
+  const raw = normalized.trim();
+  const extMatch = /\.(srt|vtt)$/i.exec(filename.trim());
+  const ext = extMatch ? extMatch[1].toLowerCase() : "";
   const cues: Cue[] = [];
   function add(start: number | null, text: string) {
     if (!text) return;
@@ -59,18 +62,133 @@ export function parseTranscript(input: string, filename = ""): Cue[] {
     if (text.length > 16000) throw new TranscriptError("trLong");
     cues.push({start: start === null ? null : Math.floor(start), text});
   }
-  if (/\.(srt|vtt)$/i.test(filename) || /^WEBVTT\b/.test(raw) || raw.includes("-->")) {
-    const body = raw.replace(/^WEBVTT[^\n]*\n?/,"");
-    for (const block of body.split(/\n[ \t]*\n+/)) {
-      const lines = block.trim().split("\n");
-      if (!lines[0] || /^(NOTE|STYLE|REGION)(\s|$)/.test(lines[0])) continue;
-      const index = lines.findIndex(l => l.includes("-->"));
-      if (index < 0 && /^(Kind|Language|X-TIMESTAMP-MAP)[:=]/i.test(lines[0])) continue;
-      if (index < 0 || index > 1 || lines.slice(index+1).some(l => l.includes("-->")))
+  if (ext === "vtt" || (ext !== "srt" && /^WEBVTT/i.test(raw))) {
+    const vttSource = normalized.replace(/^[ \t\n]+/, "");
+    if (vttSource) {
+      const lines = vttSource.split("\n");
+      const firstLine = lines[0].trimEnd();
+      if (!/^WEBVTT(?:[ \t][^\n]*)?$/.test(firstLine) || firstLine.includes("-->")) {
         throw new TranscriptError("trTiming");
-      const match = /^(\S+)\s+-->\s+(\S+)(?:\s+.*)?$/.exec(lines[index].trim());
-      if (!match || seconds(match[2]) <= seconds(match[1])) throw new TranscriptError("trRange");
-      add(seconds(match[1]), subtitle(lines.slice(index+1).join(" ")));
+      }
+      let i = 1;
+      while (i < lines.length && lines[i].trim() !== "") {
+        if (lines[i].includes("-->") || !/^[ \t]*(?:Kind|Language|X-TIMESTAMP-MAP)[:=]/i.test(lines[i])) {
+          throw new TranscriptError("trTiming");
+        }
+        i += 1;
+      }
+      let seenCue = false;
+      while (i < lines.length) {
+        while (i < lines.length && lines[i].trim() === "") i += 1;
+        if (i >= lines.length) break;
+
+        const head = lines[i].trim();
+        if (/^NOTE(?:\s|$)/.test(head)) {
+          i += 1;
+          while (i < lines.length && lines[i].trim() !== "") i += 1;
+          continue;
+        }
+        if (/^(?:STYLE|REGION)(?:\s|$)/.test(head)) {
+          if (seenCue) throw new TranscriptError("trTiming");
+          i += 1;
+          while (i < lines.length && lines[i].trim() !== "") {
+            if (lines[i].includes("-->")) throw new TranscriptError("trTiming");
+            i += 1;
+          }
+          continue;
+        }
+        if (!seenCue && /^(?:Kind|Language|X-TIMESTAMP-MAP)[:=]/i.test(head) && !head.includes("-->")) {
+          while (i < lines.length && lines[i].trim() !== "") {
+            if (lines[i].includes("-->") || !/^[ \t]*(?:Kind|Language|X-TIMESTAMP-MAP)[:=]/i.test(lines[i])) {
+              throw new TranscriptError("trTiming");
+            }
+            i += 1;
+          }
+          continue;
+        }
+
+        let timingLine: string;
+        if (head.includes("-->")) {
+          timingLine = head;
+          i += 1;
+        } else if (i + 1 < lines.length && lines[i + 1].includes("-->")) {
+          timingLine = lines[i + 1].trim();
+          i += 2;
+        } else {
+          throw new TranscriptError("trTiming");
+        }
+
+        const match = /^(\S+)[ \t]+-->[ \t]+(\S+)(?:[ \t]+(.*))?$/.exec(timingLine);
+        if (!match || match[3]?.includes("-->")) throw new TranscriptError("trTiming");
+        if (match[1].includes(",") || match[2].includes(",")) throw new TranscriptError("trTime");
+        const start = seconds(match[1]);
+        const end = seconds(match[2]);
+        if (end <= start) throw new TranscriptError("trRange");
+        seenCue = true;
+
+        const payload: string[] = [];
+        while (i < lines.length) {
+          const cur = lines[i];
+          if (cur === "") {
+            i += 1;
+            break;
+          }
+          if (cur.trim() === "") {
+            let k = i + 1;
+            while (k < lines.length && lines[k] !== "" && lines[k].trim() === "") k += 1;
+            if (k >= lines.length || lines[k] === "") {
+              i = k + 1;
+              break;
+            }
+            const nextTrimmed = lines[k].trim();
+            const startsNextBlock =
+              nextTrimmed.includes("-->") ||
+              /^(?:NOTE|STYLE|REGION)(?:\s|$)/.test(nextTrimmed) ||
+              (k + 1 < lines.length && lines[k + 1].includes("-->"));
+            if (startsNextBlock) {
+              i = k;
+              break;
+            }
+            // Consume the entire padding run once. Joining payload lines already adds spaces.
+            i = k;
+            continue;
+          }
+          if (cur.includes("-->")) {
+            throw new TranscriptError("trTiming");
+          }
+          payload.push(cur);
+          i += 1;
+        }
+        add(start, subtitle(payload.join(" ")));
+      }
+    }
+  } else if (ext === "srt" || raw.includes("-->")) {
+    if (!raw || /^WEBVTT/i.test(raw)) throw new TranscriptError("trTiming");
+    for (const block of raw.split(/\n[ \t]*\n+/)) {
+      const lines = block.split("\n").map(l => l.trim());
+      const index = lines.findIndex(l => l.includes("-->"));
+      const validIndex = ext === "srt"
+        ? index === 1 && /^\d+$/.test(lines[0])
+        : index === 0 || (index === 1 && /^\d+$/.test(lines[0]));
+      if (!validIndex || lines.length <= index + 1 || lines.slice(index + 1).some(l => l.includes("-->"))) {
+        throw new TranscriptError("trTiming");
+      }
+      const match = ext === "srt"
+        ? /^(\S+)[ \t]+-->[ \t]+(\S+)$/.exec(lines[index])
+        : /^(\S+)[ \t]+-->[ \t]+(\S+)(?:[ \t]+(.*))?$/.exec(lines[index]);
+      if (!match || match[3]?.includes("-->")) throw new TranscriptError("trTiming");
+      if (ext === "srt" && (
+        !/^\d{2,4}:[0-5]\d:[0-5]\d,\d{3}$/.test(match[1]) ||
+        !/^\d{2,4}:[0-5]\d:[0-5]\d,\d{3}$/.test(match[2])
+      )) {
+        throw new TranscriptError("trTime");
+      }
+      const start = seconds(match[1]);
+      const end = seconds(match[2]);
+      if (end <= start) throw new TranscriptError("trRange");
+      const text = subtitle(lines.slice(index + 1).join(" "));
+      if (ext === "srt" && !text) throw new TranscriptError("trTiming");
+      add(start, text);
     }
   } else {
     let start: number | null = null;
@@ -171,20 +289,78 @@ export function matches(doc: Transcript, query: string): Hit[] {
   return hits;
 }
 
-export function quote(doc: Transcript, {first,last}: Hit, selection?: {from:number; to:number}): string {
-  const rows = doc.cues.slice(first,last+1);
-  let text = rows.map(c => c.text).join("\n");
-  let start = rows[0].start;
+export function citationKey(raw: string, format: "pandoc" | "bare"): string {
+  const key = raw.trim().replace(/^@/, "");
+  if (!/^[\p{L}\p{N}_][\p{L}\p{N}_.:+-]{0,119}$/u.test(key)) {
+    throw new TranscriptError("trCitation");
+  }
+  return format === "bare" ? "@" + key : "[@" + key + "]";
+}
+
+export interface QuoteOptions {
+  title?: string;
+  citekey?: string;
+  citeFormat?: "pandoc" | "bare";
+}
+
+export function selectionStartSeconds(
+  doc: Transcript,
+  { first, last }: Hit,
+  selection?: { from: number; to: number },
+): number | null {
+  const rows = doc.cues.slice(first, last + 1);
+  if (!rows.length) return null;
   if (selection && selection.to > selection.from) {
-    const part = text.slice(selection.from,selection.to);
+    const text = rows.map((c) => c.text).join("\n");
+    const part = text.slice(selection.from, selection.to);
+    if (!part.trim()) return null;
+    const firstNonWs = selection.from + part.search(/\S/);
+    const lastNonWs = selection.from + part.trimEnd().length - 1;
+    const startRow = text.slice(0, firstNonWs).split("\n").length - 1;
+    const endRow = text.slice(0, Math.max(firstNonWs, lastNonWs)).split("\n").length - 1;
+    for (let i = startRow; i <= endRow && i < rows.length; i += 1) {
+      if (rows[i].start !== null) return rows[i].start;
+    }
+    return null;
+  }
+  for (const row of rows) {
+    if (row.start !== null) return row.start;
+  }
+  return null;
+}
+
+export function quote(
+  doc: Transcript,
+  { first, last }: Hit,
+  selection?: { from: number; to: number },
+  options?: QuoteOptions,
+): string {
+  const rows = doc.cues.slice(first, last + 1);
+  let text = rows.map((c) => c.text).join("\n");
+  if (selection && selection.to > selection.from) {
+    const part = text.slice(selection.from, selection.to);
     if (!part.trim()) throw new TranscriptError("trSelection");
-    const index = text.slice(0,selection.from + part.search(/\S/)).split("\n").length-1;
-    start = rows[index].start;
     text = part.trim();
   }
-  const label = literal(doc.title) + (start === null ? "" : " · " + clock(start));
-  return "> " + literal(text) +
-    "\n>\n> [" + label + "](" + jump(doc.id,start) + ")";
+  const start = selectionStartSeconds(doc, { first, last }, selection);
+  const rawTitle = options?.title !== undefined ? options.title.trim() : doc.title.trim();
+  const effectiveTitle =
+    rawTitle && rawTitle !== doc.id ? rawTitle : "YouTube video " + doc.id;
+  const rawCite = options?.citekey?.trim() ?? "";
+  const citeSuffix = rawCite
+    ? " " + citationKey(rawCite, options?.citeFormat ?? "pandoc")
+    : "";
+  const label = literal(effectiveTitle) + (start === null ? "" : " · " + clock(start));
+  return (
+    "> " +
+    literal(text) +
+    "\n>\n> [" +
+    label +
+    "](" +
+    jump(doc.id, start) +
+    ")" +
+    citeSuffix
+  );
 }
 export async function appendQuote(vault: VaultFileAdapter, path: string, passage: string, expectedHeader?:string) {
   checkedPath(path,".md");

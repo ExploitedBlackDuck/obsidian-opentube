@@ -5,6 +5,7 @@ import { MemoryVaultAdapter, NoteService } from "../src/services/noteService";
 import { DEFAULT_SETTINGS } from "../src/types/models";
 import { appendQuote, jump, markdown, matches, parseTranscript, pathFor, quote, readTranscript,
   saveTranscript, searchTranscripts, videoId, type Transcript } from "../src/services/transcripts";
+import { TranscriptError } from "../src/services/transcriptError";
 
 const video = Object.values(buildDemoLibraryData().videos)[0];
 const id = video.id;
@@ -149,4 +150,134 @@ it("finds German phrases across captions and cites the selected line",()=>{
   expect(hits).toEqual([{first:0,last:1},{first:2,last:2}]);
   const from=doc.cues[0].text.length+1;
   expect(quote(doc,hits[0],{from,to:from+6})).toContain("&t=15s");
+});
+
+it("parses a synthetic 1,323-cue WebVTT modeled on MIT automatic captions with single-space rollup lines, inline timing tags, whitespace padding, and empty cues while rejecting invalid blocks and preserving strict SRT",()=>{
+  function fmtVtt(msTotal: number): string {
+    const ms = msTotal % 1000;
+    const totalSec = Math.floor(msTotal / 1000);
+    const s = totalSec % 60;
+    const m = Math.floor(totalSec / 60) % 60;
+    const h = Math.floor(totalSec / 3600);
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(ms).padStart(3, "0")}`;
+  }
+
+  const blocks: string[] = [
+    "WEBVTT",
+    "Kind: captions",
+    "Language: en",
+    "",
+    "00:00:07.940 --> 00:00:12.140 align:start position:0%",
+    " ",
+    "welcome<00:00:08.320><c> to</c><00:00:08.740><c> MIT</c><00:00:09.120><c.colorE5E5E5> algorithms</c>",
+    "",
+  ];
+
+  // Add 1,322 additional cues (total 1,323 timing markers) covering YouTube's 2-line rollup transitions,
+  // trailing single-space lines, empty cues, tag-only empty cues, and whitespace-padded separators.
+  let emptyCueCount = 0;
+  for (let idx = 1; idx < 1323; idx += 1) {
+    const startMs = 12_140 + idx * 1500;
+    const endMs = startMs + (idx % 2 === 1 ? 10 : 1490);
+    const timing = `${fmtVtt(startMs)} --> ${fmtVtt(endMs)} align:start position:0%`;
+    if (idx % 100 === 0) {
+      // Empty cue with single space line or completely blank payload
+      emptyCueCount += 1;
+      blocks.push(timing, idx % 200 === 0 ? " " : "<00:00:15.000><c> </c>", "");
+    } else if (idx % 3 === 1) {
+      // Transition cue: text on line 1, single space " " on line 2
+      blocks.push(timing, `segment ${idx} rollup`, " ", "");
+    } else if (idx % 3 === 2) {
+      // Single-space line 1, karaoke inline timestamps on line 2, whitespace-padded separator after
+      const midMs = startMs + 400;
+      blocks.push(
+        `  ${timing}  `,
+        " ",
+        `segment<${fmtVtt(midMs)}><c> ${idx}</c> active`,
+        "   ",
+      );
+    } else {
+      // Two populated rollup lines
+      const midMs = startMs + 350;
+      blocks.push(
+        timing,
+        `prior ${idx - 1}`,
+        `next<${fmtVtt(midMs)}><c> ${idx}</c>`,
+        "",
+      );
+    }
+  }
+
+  const mitAutoVtt = blocks.join("\n");
+  expect((mitAutoVtt.match(/-->/g) ?? []).length).toBe(1323);
+
+  const parsed = parseTranscript(mitAutoVtt, "mit_6006.en.vtt");
+  expect(parsed.length).toBe(1323 - emptyCueCount);
+  expect(parsed[0]).toEqual({ start: 7, text: "welcome to MIT algorithms" });
+  expect(parsed[1]).toEqual({ start: 13, text: "segment 1 rollup" });
+  expect(parsed[2]).toEqual({ start: 15, text: "segment 2 active" });
+
+  // WebVTT rejects invalid timestamps, comma SRT timestamps, reversed ranges, malformed/orphan blocks, and empty-only files
+  expect(() =>
+    parseTranscript("WEBVTT\n\n00:00:61.000 --> 00:01:05.000\nInvalid seconds", "bad.vtt"),
+  ).toThrow(TranscriptError);
+  try {
+    parseTranscript("WEBVTT\n\n00:00:61.000 --> 00:01:05.000\nInvalid seconds", "bad.vtt");
+  } catch (e) {
+    expect((e as TranscriptError).code).toBe("trTime");
+  }
+
+  try {
+    parseTranscript("WEBVTT\n\n00:00:01,000 --> 00:00:03,000\nComma timestamp in VTT", "bad.vtt");
+    throw new Error("expected trTime");
+  } catch (e) {
+    expect((e as TranscriptError).code).toBe("trTime");
+  }
+
+  for (const malformedVtt of [
+    "WEBVTTX\n\n00:00:01.000 --> 00:00:02.000\nBad signature",
+    "WEBVTT\nUnexpected header line\n\n00:00:01.000 --> 00:00:02.000\nHi",
+    "WEBVTT\n\nOrphan block without timing\n\n00:00:01.000 --> 00:00:02.000\nHi",
+    "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nFirst\n00:00:02.000 --> 00:00:03.000\nMerged without blank line",
+    "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nFirst\n\nSTYLE\n::cue { color: red; }",
+  ]) {
+    try {
+      parseTranscript(malformedVtt, "malformed.vtt");
+      throw new Error("expected trTiming for: " + malformedVtt);
+    } catch (e) {
+      expect(e).toBeInstanceOf(TranscriptError);
+      expect((e as TranscriptError).code).toBe("trTiming");
+    }
+  }
+
+  try {
+    parseTranscript("WEBVTT\nKind: captions\n\n00:00:01.000 --> 00:00:03.000\n \n", "empty.vtt");
+    throw new Error("expected trUnreadable");
+  } catch (e) {
+    expect((e as TranscriptError).code).toBe("trUnreadable");
+  }
+
+  // Strict SRT remains intact: valid SRT succeeds, while single-space rollup lines, empty cues,
+  // WebVTT headers/settings, non-numeric IDs, and dot timestamps in .srt are rejected.
+  expect(
+    parseTranscript(
+      "1\n00:00:01,250 --> 00:00:03,500\nStrict SubRip line\n\n2\n00:00:04,000 --> 00:00:06,000\nSecond line",
+      "lecture.srt",
+    ),
+  ).toEqual([
+    { start: 1, text: "Strict SubRip line" },
+    { start: 4, text: "Second line" },
+  ]);
+
+  for (const invalidSrt of [
+    "1\n00:00:01,000 --> 00:00:03,000\n \nSingle space breaks strict SRT",
+    "1\n00:00:01,000 --> 00:00:03,000\n\n2\n00:00:03,000 --> 00:00:05,000\nEmpty first cue",
+    "WEBVTT\n\n1\n00:00:01,000 --> 00:00:03,000\nWebVTT header in SRT",
+    "NOTE comment\n\n1\n00:00:01,000 --> 00:00:03,000\nNOTE in SRT",
+    "cue1\n00:00:01,000 --> 00:00:03,000\nNon-numeric cue ID",
+    "1\n00:00:01,000 --> 00:00:03,000 align:start\nWebVTT cue settings in SRT",
+    "1\n00:00:01.000 --> 00:00:03.000\nDot millisecond separator in SRT",
+  ]) {
+    expect(() => parseTranscript(invalidSrt, "lecture.srt")).toThrow(TranscriptError);
+  }
 });

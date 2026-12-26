@@ -2,7 +2,7 @@ import { validFormat } from "../services/videoFormat";
 import type { VideoQuery } from "../types/models";
 import { sanitizeText } from "../security/sanitizer";
 
-export type SavedSearch = { name: string; query: Required<Omit<VideoQuery,"now"|"includeNestedCollections">> };
+export type SavedSearch = { name: string; query: Required<Omit<VideoQuery,"now"|"includeNestedCollections"|"visibility">> };
 
 export function normalizeSearch(raw: unknown): SavedSearch | null {
   if (!raw || typeof raw !== "object") return null;
@@ -11,7 +11,7 @@ export function normalizeSearch(raw: unknown): SavedSearch | null {
   const label = sanitizeText(name, 80).trim();
   if (!label || typeof q.search !== "string" ||
       !["all","unwatched","watched","watch_later"].includes(q.sidebarSection) ||
-      !["all","unwatched_queue","watch_later","new","watching","watched","unwatched"].includes(q.status) ||
+      !["all","unwatched_queue","watch_later","hidden","new","watching","watched","unwatched"].includes(q.status) ||
       !["all","today","7d","30d","90d","year"].includes(q.dateRange) ||
       !["newest","oldest","channel","title"].includes(q.sortOrder) ||
       ![q.collectionId,q.channelId].every(id => id === null || (typeof id === "string" && id.length))) return null;

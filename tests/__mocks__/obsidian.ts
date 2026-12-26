@@ -35,7 +35,13 @@ export class Modal {
   open(): void {}
   close(): void {}
 }
-export class FuzzySuggestModal extends Modal {}
+export class FuzzySuggestModal extends Modal {
+  placeholder = "";
+  setPlaceholder(text: string): this {
+    this.placeholder = text;
+    return this;
+  }
+}
 export class PluginSettingTab {}
 export class Setting {
   settingEl: any;
@@ -62,6 +68,10 @@ export class Setting {
       buttonEl: el,
       setButtonText(text: string) {
         if (el) el.text = text;
+        return btn;
+      },
+      setClass(name: string) {
+        el?.addClass?.(name);
         return btn;
       },
       setCta() {
@@ -119,4 +129,4 @@ export class Notice {
   }
 }
 export function setIcon(): void {}
-export const Platform = { isMacOS: true };
+export const Platform = { isMacOS: true, isDesktopApp: true, isMobileApp: false };

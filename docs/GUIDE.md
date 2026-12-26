@@ -53,6 +53,16 @@ Choose **All Videos** to include videos outside Watch Later.
 
 ## Change a subscription
 
+### Development preview in 2.5.0-beta.3
+
+In channel settings, add a channel to both Tech and its Python subcollection. The Tech total counts each video once. Remove a membership to leave just one group. This keeps the subscription and its history.
+
+To see tutorials without product reviews, enter `tutorial, lesson` in **Include title terms** and `review` in **Exclude title terms**. Matching ignores capitalization. Either include term is enough. Exclusions win if a title matches both lists. Choose **Preview filter** and check the counts before saving. Leave both fields blank to clear the rules.
+
+Videos with notes, viewing progress, course membership or saved status stay visible under automatic rules. Use **Keep video** or **Hide video** for an exception. Open **Hidden** to review the list. Choose **Reset visibility override** to apply the rules again.
+
+### Subscription settings
+
 To follow a new source, select **+ Channel or playlist**. Paste a handle, channel URL or public playlist link. Choose a collection and select **Add & Refresh**.
 
 ![Add a public channel or playlist and choose a collection](screenshots/follow-240.jpg)
@@ -174,6 +184,8 @@ Choose **Import / Export → Download JSON**. Store it privately and back up you
 
 To restore JSON, select the file, choose **Preview import**, review conflicts and choose **Merge backup**. Local settings and matching statuses stay in place by default. To replace statuses, enable overwrite and preview again. If saving fails, keep the vault open, try **Retry save** and export a backup.
 
+In 2.5.0-beta.3, the JSON preview lists differences in title filters and collection memberships separately. A merge keeps existing channels as you last edited them, even if you cleared all the rules or removed all the memberships. New channels get the settings in the backup. To replace existing assignments and filters, enable **Restore existing channel filters and collections on JSON import** and preview again. If you edit a channel after previewing, start a new preview before merging.
+
 Before bulk edits, removals, cleanup and library merges, OpenTube verifies a recovery copy. It rotates three files in the plugin folder. Use **Import / Export → Local recovery copies** to preview a merge. Recovery copies omit settings and note contents. Individual status changes and regular checks don't trigger copies.
 
 **Watched video retention** starts at **Keep all**. A shorter period enables manual review of older archived watched entries. Cleanup requires confirmation and protects current entries, Watch Later, linked notes and bookmarks. Earlier backups may still contain removed items.
@@ -272,7 +284,7 @@ If you're importing hundreds of subscriptions, export your current library first
 | Notes | Save drafts before closing the vault. Recovery is optional and device-specific. A deleted YouTube video can leave a timestamp link that no longer plays. |
 | Saved moments | The panel reads notes up to 2 MiB. If you edit a note, reopen the panel to refresh it. The Markdown links still work independently. |
 | Transcripts | Supply captions yourself. Imports accept up to 2 MB and 20,000 passages. Untimed text is searchable but can't jump to a specific moment. |
-| Subscriptions | Takeout and PocketTube imports run once. OpenTube doesn't sync account changes. Experimental PocketTube import keeps the first group for each new channel. |
+| Subscriptions | Takeout and PocketTube imports run once. OpenTube doesn't sync account changes. In beta.3 a new PocketTube channel keeps all its groups. Existing subscriptions keep their local assignments. |
 | Language and citations | Some German interface text still appears in English. OpenTube can insert citation keys but doesn't validate them against Zotero. |
 
 ## Frequently asked questions

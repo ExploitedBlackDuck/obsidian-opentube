@@ -1,6 +1,6 @@
 # OpenTube for Obsidian
 
-> **2.5.0-beta.2 for desktop** is a development build. Try [course imports](docs/COURSES.md) in a separate test vault. The stable release is 2.4.1.
+> The [2.5.0-beta.3 prerelease](https://github.com/ExploitedBlackDuck/obsidian-opentube/releases/tag/2.5.0-beta.3) is available for desktop. Try [course imports](docs/COURSES.md) in a separate test vault. The stable release is 2.4.1.
 
 **Watch a video. Capture a moment. Save your knowledge.**
 
@@ -78,7 +78,7 @@ In **Settings → Community plugins → Browse**, search for **OpenTube**. If se
 
 ![Searching imported captions for airflow finds a passage at 1:23 with options to extract it or open Markdown](docs/screenshots/match-240.jpg)
 
-[Try the illustrated transcript example](docs/TRANSCRIPTS.md#find-a-word-across-videos). You'll need to supply the captions yourself. OpenTube doesn't download transcripts automatically.
+[Try the illustrated transcript example](docs/TRANSCRIPTS.md#find-a-word-across-videos). 2.4.1 and beta.2 use manual import. [Optional desktop caption downloads](docs/TRANSCRIPTS.md#optional-desktop-downloads-in-development) are available in beta.3.
 
 Managing a large collection? Read [what we tested with 43,950 videos](docs/GUIDE.md#large-libraries) before importing your subscriptions.
 

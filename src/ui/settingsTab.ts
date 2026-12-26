@@ -3,6 +3,8 @@ import { captureLabel } from "./captureShortcut";
 import { reviewCleanup, privacy, setup } from "./tools";
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type OpenTubePlugin from "../main";
+import { CaptionPrefsStore } from "../storage/captionPrefs";
+import { isDesktopCaptionSupported } from "../services/ytDlpCaptions";
 import { OpenMarksMode, SortOrder, ViewMode } from "../types/models";
 
 // Plain data and existing Setting methods also work in the pre-1.13 renderer.
@@ -272,6 +274,60 @@ export class OpenTubeSettingTab extends PluginSettingTab {
           await this.plugin.store.updateSettings({ includeDescriptionInNote: val });
         }),
       ));
+
+    if (isDesktopCaptionSupported()) {
+      const getCaptionStore = () =>
+        this.plugin.captionPrefs ??
+        new CaptionPrefsStore(
+          this.app,
+        );
+
+      row(t("ytdlpHeading"), setting => void setting.setHeading());
+
+      row(t("ytdlpPrivacy"), setting => void setting.setClass("opentube-privacy-box"));
+
+      row(t("ytdlpPermit"), setting => void setting
+        .addToggle((toggle) =>
+          toggle.setValue(getCaptionStore().get().permitted).onChange((val) => {
+            getCaptionStore().update({ permitted: val });
+            this.redraw();
+          }),
+        ),
+        t("ytdlpPermitHelp"));
+
+      row(t("ytdlpPath"), setting => void setting
+        .addText((text) =>
+          text
+            .setPlaceholder("/opt/homebrew/bin/yt-dlp")
+            .setValue(getCaptionStore().get().executablePath)
+            .onChange((val) => {
+              getCaptionStore().update({ executablePath: val });
+            }),
+        ),
+        t("ytdlpPathHelp"));
+
+      row(t("ytdlpLang"), setting => void setting
+        .addDropdown((dd) =>
+          dd
+            .addOption("en", t("ytdlpLangEn"))
+            .addOption("de", t("ytdlpLangDe"))
+            .setValue(getCaptionStore().get().language)
+            .onChange((val) => {
+              getCaptionStore().update({ language: val === "de" ? "de" : "en" });
+            }),
+        ));
+
+      row(t("ytdlpAutoOpen"), setting => void setting
+        .addToggle((toggle) =>
+          toggle
+            .setDisabled(!getCaptionStore().get().permitted)
+            .setValue(getCaptionStore().get().autoDownloadOnOpen)
+            .onChange((val) => {
+              getCaptionStore().update({ autoDownloadOnOpen: val });
+            }),
+        ),
+        t("ytdlpAutoOpenHelp"));
+    }
 
     row(t("openMarks"), setting => void setting.setHeading());
 

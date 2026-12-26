@@ -1,4 +1,5 @@
 import { parseMoments } from "./moments";
+import { TranscriptError } from "./transcriptError";
 import { buildWatchUrl } from "../security/urlValidator";
 import { App, TFile, TFolder, normalizePath } from "obsidian";
 import { Channel, OpenTubeSettings, VideoItem } from "../types/models";
@@ -191,8 +192,22 @@ const MANAGED_FRONTMATTER_KEYS = new Set([
   "status",
   "watch_later",
   "collection",
+  "collections",
   "tags",
 ]);
+
+function normalizeCollectionPaths(input: string | readonly string[]): string[] {
+  const raw = typeof input === "string" ? [input] : input;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out;
+}
 
 function formatIsoDate(isoTimestamp: string): string {
   const parsed = Date.parse(isoTimestamp);
@@ -208,12 +223,19 @@ function formatIsoDate(isoTimestamp: string): string {
  */
 export function buildManagedFrontmatterLines(
   video: VideoItem,
-  collectionPath: string,
+  collectionPath: string | readonly string[],
   includeThumbnail = true,
 ): string[] {
+  const paths = normalizeCollectionPaths(collectionPath);
+  const primaryPath = paths[0] ?? "";
   const tags = ["opentube", "youtube"];
-  if (collectionPath) {
-    tags.push(`opentube/${toObsidianTag(collectionPath)}`);
+  const seenTags = new Set<string>(tags);
+  for (const p of paths) {
+    const colTag = `opentube/${toObsidianTag(p)}`;
+    if (!seenTags.has(colTag)) {
+      seenTags.add(colTag);
+      tags.push(colTag);
+    }
   }
 
   const lines: string[] = [
@@ -238,10 +260,16 @@ export function buildManagedFrontmatterLines(
   lines.push(`status: ${video.watchStatus}`);
   lines.push(`watch_later: ${video.watchLater ? "true" : "false"}`);
 
-  if (collectionPath) {
-    lines.push(`collection: ${yamlQuote(collectionPath)}`);
+  if (primaryPath) {
+    lines.push(`collection: ${yamlQuote(primaryPath)}`);
   } else {
     lines.push(`collection: ""`);
+  }
+  if (paths.length > 1) {
+    lines.push("collections:");
+    for (const p of paths) {
+      lines.push(`  - ${yamlQuote(p)}`);
+    }
   }
 
   lines.push("tags:");
@@ -439,7 +467,7 @@ export class NoteService {
         if (ids?.length !== 1 || /^video_id:[ \t]*["']?([\w-]+)["']?[ \t]*$/.exec(ids[0])?.[1] !== id)
           throw Error("This file doesn’t match the video. No changes were made.");
         if (rejectDuplicate && entry.trim() && existing.replace(/\r\n/g,"\n").includes(entry.trim()))
-          throw Error("This passage is already in the video note.");
+          throw new TranscriptError("trDuplicate");
         return entry.trim() ? existing + "\n\n" + entry.trim() + "\n" : existing;
       };
       if (entry.trim()) await this.vault.process(path,append);
@@ -506,7 +534,7 @@ export class NoteService {
   async createOrUpdateVideoNote(
     video: VideoItem,
     _channel: Channel | undefined,
-    collectionPath: string,
+    collectionPath: string | readonly string[],
     settings: OpenTubeSettings,
     personalNotes = "",
     rejectDuplicate = false,
@@ -531,7 +559,7 @@ export class NoteService {
         const id = frontmatter?.match(/^video_id:[ \t]*["']?([a-zA-Z0-9_-]+)["']?[ \t]*\r?$/m)?.[1];
         if (id !== video.id) throw new Error("This note doesn’t match the selected video. No changes were made.");
         if (rejectDuplicate && personalNotes && existing.replace(/\r\n/g,"\n").includes(personalNotes.trim()))
-          throw new Error("This passage is already in the video note.");
+          throw new TranscriptError("trDuplicate");
         const updated = mergeNoteFrontmatterPreservingBody(existing, managedLines);
         return personalNotes.trim() ? updated + "\n\n" + personalNotes.trim() + "\n" : updated;
       };

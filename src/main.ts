@@ -1,11 +1,17 @@
 import { bookmarkPath, movedBookmark } from "./services/bookmarkFiles";
+import { CaptionPrefsStore, type CaptionLanguage } from "./storage/captionPrefs";
 import { DraftRecovery } from "./storage/draftRecovery";
+import { actionMessage, formatMessage, t } from "./ui/i18n";
 import { TranscriptModal } from "./ui/transcriptModal";
 import { VideoDrafts } from "./services/drafts";
+import {
+  YtDlpCaptionDownloader,
+  type CaptionDownloadResult,
+} from "./services/ytDlpCaptions";
 import { Recovery } from "./storage/recovery";
 import { setup, shortcuts, privacy } from "./ui/tools";
 import { Notice, Plugin, WorkspaceLeaf } from "obsidian";
-import { OpenTubeData } from "./types/models";
+import { OpenTubeData, VideoItem } from "./types/models";
 import { OpenTubeStore, StorageAdapter } from "./storage/store";
 import { ObsidianHttpClient } from "./network/httpClient";
 import { HostRateLimiter } from "./network/rateLimiter";
@@ -19,6 +25,8 @@ import { AddChannelModal, ImportExportModal } from "./ui/modals";
 
 export default class OpenTubePlugin extends Plugin {
   readonly drafts = new VideoDrafts();
+  captionPrefs!: CaptionPrefsStore;
+  captionDownloader!: YtDlpCaptionDownloader;
   store!: OpenTubeStore;
   httpClient!: ObsidianHttpClient;
   rateLimiter!: HostRateLimiter;
@@ -66,6 +74,13 @@ export default class OpenTubePlugin extends Plugin {
 
     const vaultAdapter = new ObsidianVaultAdapter(this.app);
     this.noteService = new NoteService(vaultAdapter);
+    this.captionPrefs = new CaptionPrefsStore(
+      this.app,
+    );
+    this.captionDownloader = new YtDlpCaptionDownloader(
+      () => vaultAdapter,
+      () => this.captionPrefs.get(),
+    );
     let pending = Promise.resolve();
     this.register(this.store.subscribe(({ syncWatchFields, affectedVideoIds }) => {
       if (!syncWatchFields || !affectedVideoIds) return;
@@ -185,10 +200,58 @@ export default class OpenTubePlugin extends Plugin {
   }
 
   onunload(): void {
+    this.captionDownloader?.dispose();
     this.drafts.clear();
     this.clearAutoRefreshTimers();
     this.unsubscribeSave?.();
     void this.store?.flushSave();
+  }
+
+  canDownloadCaptions(): boolean {
+    return Boolean(this.captionDownloader?.isAvailable());
+  }
+
+  async downloadVideoCaptions(
+    video: Pick<VideoItem, "id" | "title">,
+    options?: {
+      signal?: AbortSignal;
+      language?: CaptionLanguage;
+      silentExists?: boolean;
+    },
+  ): Promise<CaptionDownloadResult> {
+    const res = await this.captionDownloader.download(video.id, video.title, {
+      signal: options?.signal,
+      language: options?.language,
+    });
+    if (res.status === "exists") {
+      if (!options?.silentExists) {
+        new Notice(t("sameTranscript"));
+      }
+    } else {
+      new Notice(
+        formatMessage(
+          res.source === "manual" ? "downloadedManual" : "downloadedAuto",
+          { path: res.path },
+        ),
+      );
+    }
+    return res;
+  }
+
+  maybeAutoDownloadCaptionsOnOpen(
+    video: Pick<VideoItem, "id" | "title">,
+    onReady?: () => void,
+  ): void {
+    if (!this.captionDownloader?.shouldAutoDownloadOnOpen()) return;
+    void this.downloadVideoCaptions(video, { silentExists: true })
+      .then((res) => {
+        if (res.status === "downloaded") {
+          onReady?.();
+        }
+      })
+      .catch((err: unknown) => {
+        new Notice(actionMessage(err));
+      });
   }
 
   private clearAutoRefreshTimers(): void {
