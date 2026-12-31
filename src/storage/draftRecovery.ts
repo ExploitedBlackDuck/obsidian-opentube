@@ -4,21 +4,24 @@ interface LocalStore {
   saveLocalStorage?(key:string,value:unknown):void;
 }
 export interface StoredDraft { id:string; time:string; text:string; pending:boolean }
-const key="opentube:drafts:v1";
+
 const warning="OpenTube couldn't update local drafts. Keep this vault open and save your work to Markdown before restarting.";
 
 export class DraftRecovery<Host extends object = object> {
   enabled=false;
   private previous="null";
   private warned=false;
-  constructor(private store:Host & LocalStore,private notify:(message:string)=>void) {}
+  constructor(private store:Host & LocalStore,private notify:(message:string)=>void, pluginId="opentube") {
+    this.key=pluginId+":drafts:v1";
+  }
+  private readonly key:string;
   get available() {
     return typeof this.store.loadLocalStorage==="function" && typeof this.store.saveLocalStorage==="function";
   }
   load():StoredDraft[] {
     if (!this.available) return [];
     try {
-      const raw=this.store.loadLocalStorage?.(key);
+      const raw=this.store.loadLocalStorage?.(this.key);
       if (raw==null) return [];
       if (!Array.isArray(raw)) throw Error();
       const seen=new Set<string>();
@@ -41,11 +44,11 @@ export class DraftRecovery<Host extends object = object> {
   }
   write(rows:StoredDraft[]|null):boolean {
     try {
-      if (!this.available || JSON.stringify(this.store.loadLocalStorage?.(key) ?? null)!==this.previous)
+      if (!this.available || JSON.stringify(this.store.loadLocalStorage?.(this.key) ?? null)!==this.previous)
         throw Error();
       const next=JSON.stringify(rows);
-      this.store.saveLocalStorage?.(key,rows);
-      if (JSON.stringify(this.store.loadLocalStorage?.(key) ?? null)!==next) throw Error();
+      this.store.saveLocalStorage?.(this.key,rows);
+      if (JSON.stringify(this.store.loadLocalStorage?.(this.key) ?? null)!==next) throw Error();
       this.previous=next;
       this.enabled=rows!==null;
       this.warned=false;

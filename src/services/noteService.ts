@@ -1,6 +1,8 @@
+import { videoProperties } from "./videoProperties";
 import { parseMoments } from "./moments";
+import { TranscriptError } from "./transcriptError";
 import { buildWatchUrl } from "../security/urlValidator";
-import { App, TFile, TFolder, normalizePath } from "obsidian";
+import { App, TFile, TFolder, parseYaml, normalizePath } from "obsidian";
 import { Channel, OpenTubeSettings, VideoItem } from "../types/models";
 import {
   normalizeVaultPath,
@@ -20,7 +22,21 @@ export function timestampNote(id: string, input: string, text: string): string {
   return `- [${stamp}](${buildWatchUrl(id)}&t=${seconds}s) ${text.trim().replace(/\n/g,"\n  ")}`.trimEnd();
 }
 
+function ownsVideo(raw:string,id:string) {
+  const header=/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(raw)?.[1];
+  if (!header) return false;
+  try {
+    const fields = videoProperties(parseYaml(header));
+    if (fields?.type !== "youtube-video" || String(fields.video_id) !== id) return false;
+  } catch { return false; }
+  return  header.match(/^type:/gm)?.length===1 &&
+    /^type:[ \t]*(?:youtube-video|"youtube-video"|'youtube-video')[ \t]*\r?$/m.test(header) &&
+    header.match(/^video_id:/gm)?.length===1 &&
+    /^video_id:[ \t]*["']?([\w-]+)["']?[ \t]*\r?$/m.exec(header)?.[1]===id;
+}
+
 export interface VaultFileAdapter {
+  findVideoNote?(folder:string,id:string): string | undefined | Promise<string | undefined>;
   process(path: string, transform: (content: string) => string): Promise<void>;
   exists(path: string): Promise<boolean>;
   read(path: string, maxBytes?: number): Promise<string>;
@@ -41,6 +57,16 @@ export class MemoryVaultAdapter implements VaultFileAdapter {
     this.files.set(key, transform(content));
   }
 
+  findVideoNote(folder:string,id:string) {
+    let match: string | undefined;
+    for (const [path,raw] of this.files) {
+      if (path.slice(0,path.lastIndexOf("/"))===folder && ownsVideo(raw,id)) {
+        if (match) throw Error("Multiple matching video notes.");
+        match = path;
+      }
+    }
+    return match;
+  }
   readonly files = new Map<string, string>();
   readonly folders = new Set<string>();
 
@@ -102,6 +128,21 @@ export class MemoryVaultAdapter implements VaultFileAdapter {
  */
 export class ObsidianVaultAdapter implements VaultFileAdapter {
   constructor(private readonly app: App) {}
+
+  async findVideoNote(folder:string,id:string) {
+    const dir=this.app.vault.getAbstractFileByPath(folder);
+    if (!(dir instanceof TFolder)) return;
+    let match: string | undefined;
+    for (const file of dir.children) {
+      if (!(file instanceof TFile) || file.extension!=="md") continue;
+      const cache=this.app.metadataCache?.getFileCache(file);
+      if (cache && String(cache.frontmatter?.video_id)!==id) continue;
+      if (!ownsVideo(await this.read(file.path,2*1024*1024),id)) continue;
+      if (match) throw Error("Multiple matching video notes.");
+      match = file.path;
+    }
+    return match;
+  }
 
   async process(path: string, transform: (content: string) => string): Promise<void> {
     const file = this.app.vault.getAbstractFileByPath(normalizePath(path));
@@ -185,11 +226,28 @@ const MANAGED_FRONTMATTER_KEYS = new Set([
   "thumbnail",
   "published",
   "published_at",
+  "opentube_course",
+  "opentube_playlist_id",
+  "opentube_imported_at",
   "status",
   "watch_later",
   "collection",
+  "collections",
   "tags",
 ]);
+
+function normalizeCollectionPaths(input: string | readonly string[]): string[] {
+  const raw = typeof input === "string" ? [input] : input;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    out.push(trimmed);
+  }
+  return out;
+}
 
 function formatIsoDate(isoTimestamp: string): string {
   const parsed = Date.parse(isoTimestamp);
@@ -205,20 +263,27 @@ function formatIsoDate(isoTimestamp: string): string {
  */
 export function buildManagedFrontmatterLines(
   video: VideoItem,
-  collectionPath: string,
+  collectionPath: string | readonly string[],
   includeThumbnail = true,
 ): string[] {
+  const paths = normalizeCollectionPaths(collectionPath);
+  const primaryPath = paths[0] ?? "";
   const tags = ["opentube", "youtube"];
-  if (collectionPath) {
-    tags.push(`opentube/${toObsidianTag(collectionPath)}`);
+  const seenTags = new Set<string>(tags);
+  for (const p of paths) {
+    const colTag = `opentube/${toObsidianTag(p)}`;
+    if (!seenTags.has(colTag)) {
+      seenTags.add(colTag);
+      tags.push(colTag);
+    }
   }
 
   const lines: string[] = [
     `type: youtube-video`,
     `video_id: ${yamlQuote(video.id)}`,
     `title: ${yamlQuote(video.title)}`,
-    `channel: ${yamlQuote(video.channelTitle)}`,
-    `channel_id: ${yamlQuote(video.channelId)}`,
+    video.courseOrigin ? `opentube_course: ${yamlQuote(video.channelTitle)}` : `channel: ${yamlQuote(video.channelTitle)}`,
+    video.courseOrigin ? `opentube_playlist_id: ${yamlQuote(video.courseOrigin)}` : `channel_id: ${yamlQuote(video.channelId)}`,
     `url: ${yamlQuote(video.url)}`,
   ];
 
@@ -226,15 +291,25 @@ export function buildManagedFrontmatterLines(
     lines.push(`thumbnail: ${yamlQuote(video.thumbnailUrl)}`);
   }
 
-  lines.push(`published: ${formatIsoDate(video.publishedAt)}`);
-  lines.push(`published_at: ${yamlQuote(video.publishedAt)}`);
+  if (video.courseOrigin) {
+    lines.push(`opentube_imported_at: ${yamlQuote(video.discoveredAt)}`);
+  } else {
+    lines.push(`published: ${formatIsoDate(video.publishedAt)}`);
+    lines.push(`published_at: ${yamlQuote(video.publishedAt)}`);
+  }
   lines.push(`status: ${video.watchStatus}`);
   lines.push(`watch_later: ${video.watchLater ? "true" : "false"}`);
 
-  if (collectionPath) {
-    lines.push(`collection: ${yamlQuote(collectionPath)}`);
+  if (primaryPath) {
+    lines.push(`collection: ${yamlQuote(primaryPath)}`);
   } else {
     lines.push(`collection: ""`);
+  }
+  if (paths.length > 1) {
+    lines.push("collections:");
+    for (const p of paths) {
+      lines.push(`  - ${yamlQuote(p)}`);
+    }
   }
 
   lines.push("tags:");
@@ -253,52 +328,44 @@ export function mergeNoteFrontmatterPreservingBody(
   existingMarkdown: string,
   managedLines: string[],
 ): string {
-  const normalized = existingMarkdown.replace(/\r\n?/g, "\n");
-  const fmMatch = normalized.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
-
-  if (!fmMatch) {
-    const body = normalized.startsWith("\n") ? normalized : `\n${normalized}`;
-    return `---\n${managedLines.join("\n")}\n---\n${body}`;
+  const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(existingMarkdown);
+  if (!header) {
+    if (existingMarkdown.startsWith("---")) throw Error("Incomplete note header.");
+    return ["---", ...managedLines, "---", "", existingMarkdown].join("\n");
   }
-
-  const existingFm = fmMatch[1];
-  const existingBody = fmMatch[2];
+  const eol = header[0].startsWith("---\r") ? "\r\n" : "\n";
+  const existingFm = header[1].replace(/\r\n/g,"\n");
+  const fields = videoProperties(parseYaml(existingFm));
+  if (!fields) throw Error("Expected a mapping in the note header.");
+  const tags = fields.tags ?? [];
+  const collections: unknown[] = Array.isArray(fields.collections) ? fields.collections : [];
+  const previous = [fields.collection, ...collections];
+  const generated = new Set(previous.filter(Boolean).map(name => "opentube/" + toObsidianTag(String(name))));
+  const next = [...managedLines];
+  const managedTags = videoProperties(parseYaml(next.join("\n")))?.tags;
+  const seen = new Set<unknown>(Array.isArray(managedTags) ? managedTags : []);
+  for (const tag of Array.isArray(tags) ? tags : [tags]) {
+    if (typeof tag !== "string") throw Error("Expected text tags in video note.");
+    if (!generated.has(tag) && !seen.has(tag)) {
+      next.push("  - " + yamlQuote(tag));
+      seen.add(tag);
+    }
+  }
 
   // Parse top-level YAML blocks in existing frontmatter to preserve user-defined keys
   const customBlocks: string[] = [];
-  const fmLines = existingFm.split("\n");
-  let idx = 0;
-  while (idx < fmLines.length) {
-    const line = fmLines[idx];
-    const keyMatch = line.match(/^([A-Za-z0-9_-]+)\s*:/);
-    if (!keyMatch) {
-      if (line.trim().length > 0) {
-        customBlocks.push(line);
-      }
-      idx += 1;
-      continue;
+  let managed = false;
+  for (const line of existingFm.split("\n")) {
+    if (/^[^\s#]/.test(line) && !/^-(?:\s|$)/.test(line)) {
+      const key = /^([A-Za-z0-9_-]+)\s*:/.exec(line)?.[1];
+      managed = !!key && MANAGED_FRONTMATTER_KEYS.has(key);
     }
-
-    const key = keyMatch[1];
-    const blockLines = [line];
-    idx += 1;
-    while (idx < fmLines.length && (/^\s+/.test(fmLines[idx]) || fmLines[idx].trim() === "")) {
-      blockLines.push(fmLines[idx]);
-      idx += 1;
-    }
-
-    // Trim trailing empty lines inside block
-    while (blockLines.length > 1 && blockLines[blockLines.length - 1].trim() === "") {
-      blockLines.pop();
-    }
-
-    if (!MANAGED_FRONTMATTER_KEYS.has(key)) {
-      customBlocks.push(...blockLines);
-    }
+    if (!managed || /^#/.test(line)) customBlocks.push(line);
   }
-
-  const mergedFm = [...managedLines, ...customBlocks].join("\n");
-  return `---\n${mergedFm}\n---\n${existingBody}`;
+  const merged = [...next, ...customBlocks].join(eol);
+  parseYaml(merged);
+  return "---" + eol + merged + eol + "---" + header[0].slice(header[0].lastIndexOf("---")+3)
+    + existingMarkdown.slice(header[0].length);
 }
 
 export function buildInitialVideoNoteBody(
@@ -310,8 +377,8 @@ export function buildInitialVideoNoteBody(
   const lines: string[] = [
     `# ${markdownLiteral(video.title)}`,
     "",
-    `- **Channel**: ${markdownLiteral(video.channelTitle)}`,
-    `- **Published**: ${pubDate}`,
+    `- **${video.courseOrigin ? "Course" : "Channel"}**: ${markdownLiteral(video.channelTitle)}`,
+    `- **${video.courseOrigin ? "Imported" : "Published"}**: ${pubDate}`,
     `- **Watch on YouTube**: [Open video](${video.url})`,
     "",
   ];
@@ -414,6 +481,36 @@ export function buildOpenTubeBasesYaml(notesFolder: string): string {
 export class NoteService {
   constructor(private readonly vault: VaultFileAdapter) {}
 
+  private readonly recent = new Map<string,string>();
+
+  private async locate(id:string,settings:OpenTubeSettings,title="") {
+    const fallback=this.directPath(id,settings);
+    if (await this.vault.exists(fallback)) return fallback;
+    const folder=fallback.slice(0,fallback.lastIndexOf("/"));
+    const cached=this.recent.get(fallback);
+    const existing=cached && await this.vault.exists(cached) ? cached : await this.vault.findVideoNote?.(folder,id);
+    if (existing && ownsVideo(await this.vault.read(existing,2*1024*1024),id)) return existing;
+    if (!settings.titleOnly || !title.trim()) return fallback;
+    const name=sanitizeFilename(title,75).replace(/[\uD800-\uDBFF]$/,"");
+    if (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name) || /^YouTube - [\w-]{11}$/i.test(name)) return fallback;
+    const candidate=checkedPath(folder+"/"+name+".md",".md");
+    const folded=candidate.normalize("NFC").toLowerCase();
+    if (!await this.vault.exists(candidate) && (await this.vault.listMarkdownFiles(folder))
+        .some(p=>p.normalize("NFC").toLowerCase()===folded)) return fallback;
+    if (await this.vault.exists(candidate)) {
+      if (!ownsVideo(await this.vault.read(candidate,2*1024*1024),id)) return fallback;
+    }
+    return candidate;
+  }
+
+  async savedBody(id:string,settings:OpenTubeSettings,video?:VideoItem) {
+    const path=video ? await this.videoPath(video,settings) : await this.locate(id,settings);
+    if (!await this.vault.exists(path)) return "";
+    const raw=await this.vault.read(path,2*1024*1024);
+    parseMoments(raw,id);
+    return raw.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/,"").trim();
+  }
+
   private directPath(id:string, settings:OpenTubeSettings) {
     if (id !== id.trim()) throw Error("Invalid video ID.");
     buildWatchUrl(id);
@@ -424,15 +521,13 @@ export class NoteService {
   // A pasted link has no verified channel or publication date. Keep those
   // properties absent until a subscription supplies real metadata.
   async saveDirectNote(id:string,title:string,settings:OpenTubeSettings,entry="",rejectDuplicate=false) {
-    const path = this.directPath(id,settings);
+    const path = await this.locate(id,settings,title);
     if (await this.vault.exists(path)) {
       const append = (existing:string) => {
-        const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(existing)?.[1];
-        const ids = header?.match(/^video_id:.*$/gm);
-        if (ids?.length !== 1 || /^video_id:[ \t]*["']?([\w-]+)["']?[ \t]*$/.exec(ids[0])?.[1] !== id)
+        if (!ownsVideo(existing,id))
           throw Error("This file doesn’t match the video. No changes were made.");
         if (rejectDuplicate && entry.trim() && existing.replace(/\r\n/g,"\n").includes(entry.trim()))
-          throw Error("This passage is already in the video note.");
+          throw new TranscriptError("trDuplicate");
         return entry.trim() ? existing + "\n\n" + entry.trim() + "\n" : existing;
       };
       if (entry.trim()) await this.vault.process(path,append);
@@ -447,6 +542,7 @@ export class NoteService {
         "# " + markdownLiteral(label),"","[Watch on YouTube](" + url + ")","","## Notes","",entry.trim(),""
       ].join("\n"));
     }
+    this.recent.set(this.directPath(id,settings),path);
     return path;
   }
 
@@ -461,15 +557,36 @@ export class NoteService {
     return `${folder}/${filename}`;
   }
 
+  private async linkedPath(path:string,id:string) {
+    if (await this.vault.exists(path)) return path;
+    const match=await this.vault.findVideoNote?.(path.slice(0,Math.max(0,path.lastIndexOf("/"))),id);
+    if (!match) throw Error("Linked note missing");
+    return checkedPath(match,".md");
+  }
+
   private async videoPath(video:VideoItem, settings:OpenTubeSettings) {
     const path=checkedPath(this.resolveNotePath(video,settings),".md");
-    if (video.notePath || await this.vault.exists(path)) return path;
-    const direct=this.directPath(video.id,settings);
-    return await this.vault.exists(direct) ? direct : path;
+    if (video.notePath) return this.linkedPath(path,video.id);
+    if (await this.vault.exists(path)) return path;
+    const direct=await this.locate(video.id,settings,video.title);
+    return settings.titleOnly || await this.vault.exists(direct) ? direct : path;
+  }
+
+  async hasDraftEntry(id:string, entry:string, settings:OpenTubeSettings, video?:VideoItem) {
+    const target=entry.replace(/\r\n?/g,"\n").trim();
+    if (!target) return false;
+    const path=video ? await this.videoPath(video,settings) : await this.locate(id,settings);
+    if (!await this.vault.exists(path)) return false;
+    const raw=(await this.vault.read(path,2*1024*1024)).replace(/\r\n?/g,"\n");
+    const header=/^---\n([\s\S]*?)\n---(?:\n|$)/.exec(raw);
+    const ids=header?.[1].match(/^video_id:.*$/gm);
+    if (!header || ids?.length!==1 || /^video_id:[ \t]*["']?([\w-]+)["']?[ \t]*$/.exec(ids[0])?.[1]!==id)
+      throw Error("The note doesn't match this video.");
+    return ("\n"+raw.slice(header[0].length)+"\n").includes("\n"+target+"\n");
   }
 
   async savedMoments(id:string,settings:OpenTubeSettings,video?:VideoItem) {
-    const path=video ? await this.videoPath(video,settings) : this.directPath(id,settings);
+    const path=video ? await this.videoPath(video,settings) : await this.locate(id,settings);
     if (!await this.vault.exists(path)) return [];
     const note=await this.vault.read(path,2*1024*1024);
     return parseMoments(note,id);
@@ -478,13 +595,10 @@ export class NoteService {
   // Only update the two owned properties in an existing, matching video note.
   async syncWatchFields(video: VideoItem): Promise<void> {
     if (!video.notePath) return;
-    const path = checkedPath(video.notePath, ".md");
-    if (!(await this.vault.exists(path))) throw new Error("Linked note missing");
+    const path = await this.linkedPath(checkedPath(video.notePath, ".md"),video.id);
     await this.vault.process(path, content => {
       const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content);
-      const ids = header?.[1].match(/^video_id:.*$/gm);
-      if (!header || ids?.length !== 1 ||
-          /^video_id:[ \t]*["']?([\w-]+)["']?[ \t]*$/.exec(ids[0])?.[1] !== video.id)
+      if (!header || !ownsVideo(content,video.id))
         throw new Error("Linked note identity mismatch");
       let updated = header[0];
       for (const [key, value] of [["status", video.watchStatus], ["watch_later", String(video.watchLater)]]) {
@@ -499,7 +613,7 @@ export class NoteService {
   async createOrUpdateVideoNote(
     video: VideoItem,
     _channel: Channel | undefined,
-    collectionPath: string,
+    collectionPath: string | readonly string[],
     settings: OpenTubeSettings,
     personalNotes = "",
     rejectDuplicate = false,
@@ -520,11 +634,9 @@ export class NoteService {
 
     if (await this.vault.exists(targetPath)) {
       const merge = (existing:string) => {
-        const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(existing)?.[1];
-        const id = frontmatter?.match(/^video_id:[ \t]*["']?([a-zA-Z0-9_-]+)["']?[ \t]*\r?$/m)?.[1];
-        if (id !== video.id) throw new Error("This note doesn’t match the selected video. No changes were made.");
+        if (!ownsVideo(existing,video.id)) throw new Error("This note doesn’t match the selected video. No changes were made.");
         if (rejectDuplicate && personalNotes && existing.replace(/\r\n/g,"\n").includes(personalNotes.trim()))
-          throw new Error("This passage is already in the video note.");
+          throw new TranscriptError("trDuplicate");
         const updated = mergeNoteFrontmatterPreservingBody(existing, managedLines);
         return personalNotes.trim() ? updated + "\n\n" + personalNotes.trim() + "\n" : updated;
       };
@@ -540,6 +652,7 @@ export class NoteService {
     const body = buildInitialVideoNoteBody(video, settings, personalNotes);
     const content = `---\n${managedLines.join("\n")}\n---\n\n${body}`;
     await this.vault.create(targetPath, content);
+    this.recent.set(this.directPath(video.id,settings),targetPath);
     return { path: targetPath, created: true };
   }
 

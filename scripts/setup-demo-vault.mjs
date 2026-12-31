@@ -6,7 +6,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
 const demoVaultDir = path.join(rootDir, "demo-vault");
 const obsidianDir = path.join(demoVaultDir, ".obsidian");
-const pluginDir = path.join(obsidianDir, "plugins", "opentube");
+const { id: pluginId } = JSON.parse(fs.readFileSync(path.join(rootDir, "manifest.json"), "utf8"));
+const pluginDir = path.join(obsidianDir, "plugins", pluginId);
 const videosDir = path.join(demoVaultDir, "OpenTube", "Videos");
 const openMarksDir = path.join(demoVaultDir, "OpenMarks");
 
@@ -27,7 +28,7 @@ for (const file of ["main.js", "manifest.json", "styles.css"]) {
 // 2. Configure Obsidian vault settings to enable OpenTube automatically
 fs.writeFileSync(
   path.join(obsidianDir, "community-plugins.json"),
-  JSON.stringify(["opentube"], null, 2) + "\n",
+  JSON.stringify([pluginId], null, 2) + "\n",
 );
 
 fs.writeFileSync(

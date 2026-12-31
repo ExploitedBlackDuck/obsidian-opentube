@@ -1,10 +1,13 @@
+import { isDesktopCaptionSupported } from "../services/ytDlpCaptions";
+import { CourseModal } from "./courseModal";
 import { RemoveBookmarkModal } from "./removeBookmark";
 import { actionMessage, statusLabel, formatMessage, uiLocale, t } from "./i18n";
-import { videoId } from "../services/transcripts";
+import { jump, videoId } from "../services/transcripts";
 import { sanitizeText } from "../security/sanitizer";
 import { openNote } from "./openNote";
 import { TranscriptModal, playerTranscript } from "./transcriptModal";
 import { captureControls } from "./capture";
+import { dismissTouchKeyboard, isIpadEnvironment } from "./ipadEditor";
 import { clock, formatOf } from "../services/videoFormat";
 import { buildWatchUrl, buildFallbackThumbnailUrl, validateThumbnailUrl } from "../security/urlValidator";
 import { firstNoteGuide, setup, shortcuts, privacy } from "./tools";
@@ -15,6 +18,7 @@ import {
   Channel,
   Collection,
   DateRangeFilter,
+  getChannelCollectionIds,
   LibraryCounts,
   SidebarSection,
   SortOrder,
@@ -119,12 +123,23 @@ export class OpenTubeDashboardView extends ItemView {
     this.refreshState = this.plugin.refreshService.getRuntimeState();
   }
 
+  private isIpad(): boolean {
+    return isIpadEnvironment(this.containerEl?.ownerDocument?.defaultView);
+  }
+
+  private finishSidebarSelect(): void {
+    this.rootEl?.classList?.remove("ot-toggle");
+    if (!this.isIpad()) {
+      this.rootEl?.focus?.({ preventScroll: true });
+    }
+  }
+
   getViewType(): string {
     return OPENTUBE_VIEW_TYPE;
   }
 
   getDisplayText(): string {
-    return "OpenTube";
+    return this.isIpad() ? `OpenTube · ${t("ipadBetaLabel")}` : "OpenTube";
   }
 
   getIcon(): string {
@@ -137,6 +152,7 @@ export class OpenTubeDashboardView extends ItemView {
     container.addClass("opentube-view-container");
 
     this.rootEl = container.createDiv({ cls: "opentube-dashboard" });
+    if (this.isIpad()) this.rootEl.addClass("is-ipad");
     this.rootEl.setAttr("tabindex", "0");
 
     this.sidebarEl = this.rootEl.createDiv({ cls: "opentube-sidebar" });
@@ -274,6 +290,13 @@ export class OpenTubeDashboardView extends ItemView {
     const iconSpan = brandTitle.createSpan({ cls: "opentube-brand-icon" });
     setIcon(iconSpan, "play-circle");
     brandTitle.createSpan({ text: "OpenTube" });
+    if (this.isIpad()) {
+      brandTitle.createSpan({
+        cls: "ot-ipad-beta-badge",
+        text: t("ipadBetaLabel"),
+        attr: { title: t("ipadBetaInfo") },
+      });
+    }
 
     const addBtn = brand.createEl("button", {
       cls: "opentube-icon-btn",
@@ -334,7 +357,9 @@ export class OpenTubeDashboardView extends ItemView {
       label: t("allNav"),
       count: counts.all,
       active:
-        !this.isShortcutActive("new") && !this.isShortcutActive("watching") &&
+        !this.isShortcutActive("new") &&
+        !this.isShortcutActive("watching") &&
+        !this.isShortcutActive("hidden") &&
         this.controller.state.sidebarSection === "all" &&
         !this.controller.state.channelId &&
         !this.controller.state.collectionId,
@@ -345,16 +370,24 @@ export class OpenTubeDashboardView extends ItemView {
     });
 
     this.shortcuts = queueGroup.createDiv({cls:"opentube-shortcuts"});
-    for (const [status, label, count] of [
+    const shortcutDefs: Array<["new" | "watching" | "hidden", string, number]> = [
       ["new", t("newStatus"), counts.newTotal],
       ["watching", t("continueWatching"), counts.watching],
-    ] as const) {
+    ];
+    if ((counts.hiddenTotal ?? 0) > 0 || this.isShortcutActive("hidden")) {
+      shortcutDefs.push(["hidden", t("hiddenVideos"), counts.hiddenTotal ?? 0]);
+    }
+    for (const [status, label, count] of shortcutDefs) {
       const active = this.isShortcutActive(status);
       const chip = this.shortcuts.createEl("button", {
         text: label, attr: { "data-status": status, "aria-pressed": String(active), title: t("wholeLibrary") },
       });
       chip.createSpan({ text: String(count) });
-      chip.onclick = () => { this.controller.openShortcut(status); this.renderAll(); };
+      chip.onclick = () => {
+        this.controller.openShortcut(status);
+        this.renderAll();
+        this.finishSidebarSelect();
+      };
     }
 
     if (data.savedSearches?.length) {
@@ -370,6 +403,7 @@ export class OpenTubeDashboardView extends ItemView {
           }
           Object.assign(this.controller.state, query, { visibleLimit:120, selectedVideoId:null });
           this.renderAll();
+          this.finishSidebarSelect();
         };
         const remove = row.createEl("button",{attr:{"aria-label":t("removeNamed")+name,title:t("removeSaved")}});
         setIcon(remove,"x");
@@ -409,14 +443,22 @@ export class OpenTubeDashboardView extends ItemView {
     const collections = this.plugin.store.listCollections();
 
     const children = new Map<string | null, Collection[]>();
-    const members = new Map<string | null, Channel[]>();
+    const members = new Map<string, Channel[]>();
     for (const col of collections) {
       if (!children.has(col.parentId)) children.set(col.parentId, []);
       children.get(col.parentId)!.push(col);
     }
+    const rootChannels: Channel[] = [];
     for (const channel of channels) {
-      if (!members.has(channel.collectionId)) members.set(channel.collectionId, []);
-      members.get(channel.collectionId)!.push(channel);
+      const assignedIds = getChannelCollectionIds(channel, data.collections);
+      if (assignedIds.length === 0) {
+        rootChannels.push(channel);
+        continue;
+      }
+      for (const cid of assignedIds) {
+        if (!members.has(cid)) members.set(cid, []);
+        members.get(cid)!.push(channel);
+      }
     }
     const renderCollectionTree = (parentId: string | null, depth: number) => {
       const childCols = children.get(parentId) ?? [];
@@ -426,7 +468,7 @@ export class OpenTubeDashboardView extends ItemView {
           renderCollectionTree(col.id, depth + 1);
           const colChannels = members.get(col.id) ?? [];
           for (const ch of colChannels) {
-            this.renderChannelRow(colGroup, ch, depth + 1, counts);
+            this.renderChannelRow(colGroup, ch, depth + 1, counts, col);
           }
         }
       }
@@ -435,7 +477,6 @@ export class OpenTubeDashboardView extends ItemView {
     renderCollectionTree(null, 0);
 
     // Uncategorized channels
-    const rootChannels = channels.filter((ch) => ch.collectionId === null);
     if (rootChannels.length > 0) {
       if (collections.length > 0) {
         colGroup.createDiv({
@@ -482,7 +523,7 @@ export class OpenTubeDashboardView extends ItemView {
     }
     badges.createSpan({ cls: "opentube-badge", text: String(opts.count) });
 
-    row.addEventListener("click", () => { opts.onClick(); this.rootEl.focus(); });
+    row.addEventListener("click", () => { opts.onClick(); this.finishSidebarSelect(); });
   }
 
   private renderCollectionRow(
@@ -536,7 +577,7 @@ export class OpenTubeDashboardView extends ItemView {
     row.addEventListener("click", () => {
       this.controller.selectCollection(col.id);
       this.renderAll();
-      this.rootEl.focus();
+      this.finishSidebarSelect();
     });
   }
 
@@ -545,6 +586,7 @@ export class OpenTubeDashboardView extends ItemView {
     channel: Channel,
     depth: number,
     counts: LibraryCounts,
+    inCollection?: Collection,
   ): void {
     const active = this.controller.state.channelId === channel.id;
     const isRefreshing = this.refreshState.activeChannelIds.has(channel.id);
@@ -600,10 +642,24 @@ export class OpenTubeDashboardView extends ItemView {
       this.editChannel(channel);
     });
 
+    if (inCollection) {
+      const colPath = this.plugin.store.getCollectionPath(inCollection.id) || inCollection.name;
+      const unlinkLabel = formatMessage("removeFromCollection", { collection: colPath });
+      const unlinkBtn = right.createEl("button", {
+        cls: "opentube-row-action ot-remove-membership",
+        attr: { "aria-label": unlinkLabel, title: unlinkLabel },
+      });
+      setIcon(unlinkBtn, "folder-minus");
+      unlinkBtn.addEventListener("click", (evt) => {
+        evt.stopPropagation();
+        void this.plugin.store.removeChannelFromCollection(channel.id, inCollection.id);
+      });
+    }
+
     row.addEventListener("click", () => {
       this.controller.selectChannel(channel.id);
       this.renderAll();
-      this.rootEl.focus();
+      this.finishSidebarSelect();
     });
   }
 
@@ -668,6 +724,8 @@ export class OpenTubeDashboardView extends ItemView {
     });
     addBtn.addEventListener("click", () => this.openAddChannelModal());
 
+    actions.createEl("button", {cls:"opentube-btn", text:t("courses")})
+      .addEventListener("click", () => this.openCourses());
     const progress = this.refreshState.progress;
     const refreshBtn = actions.createEl("button", {
       cls: `opentube-btn${this.refreshState.isGlobalRefreshing ? " is-busy" : ""}`,
@@ -741,6 +799,12 @@ export class OpenTubeDashboardView extends ItemView {
     this.searchInputEl.addEventListener("input", syncSearch);
     this.searchInputEl.addEventListener("change", syncSearch);
     this.searchInputEl.addEventListener("search", syncSearch);
+    this.searchInputEl.addEventListener("keydown", (evt) => {
+      if (evt.key === "Enter") {
+        syncSearch();
+        dismissTouchKeyboard(this.searchInputEl);
+      }
+    });
 
     const save = this.filterBarEl.createEl("button",{cls:"opentube-icon-btn",attr:{title:t("saveSearch"),"aria-label":t("saveSearch")}});
     setIcon(save,"bookmark-plus");
@@ -794,6 +858,7 @@ export class OpenTubeDashboardView extends ItemView {
       ["watching", t("watching")],
       ["watched", t("watched")],
       ["watch_later", t("watchLater")],
+      ["hidden", t("hiddenVideos")],
     ];
     for (const [val, label] of statusOptions) {
       const opt = statusSelect.createEl("option", { value: val, text: label });
@@ -894,8 +959,17 @@ export class OpenTubeDashboardView extends ItemView {
     }
     this.bulkBar.createEl("button",{text:t("clear")}).onclick = () => choose([]);
     const picker = this.bulkBar.createEl("select",{attr:{"aria-label":t("bulk")}});
-    for (const [value,text] of [["",t("chooseAction")],["watched",t("bulkWatch")],["unwatched",t("bulkUnwatch")],
-      ["watching",t("markWatching")],["later",t("addLater")],["remove_later",t("removeLater")]]) {
+    for (const [value,text] of [
+      ["",t("chooseAction")],
+      ["watched",t("bulkWatch")],
+      ["unwatched",t("bulkUnwatch")],
+      ["watching",t("markWatching")],
+      ["later",t("addLater")],
+      ["remove_later",t("removeLater")],
+      ["keep",t("keepVideo")],
+      ["hide",t("hideVideo")],
+      ["reset_filter",t("resetVideoFilter")],
+    ]) {
       picker.createEl("option",{value,text});
     }
     const apply = this.bulkBar.createEl("button",{text:t("apply"),cls:"mod-cta"});
@@ -905,7 +979,10 @@ export class OpenTubeDashboardView extends ItemView {
       const ids = new Set(this.checked);
       apply.disabled = true;
       try {
-        const count = await this.plugin.store.bulkUpdate(ids, picker.value as WatchStatus | "later" | "remove_later");
+        const count = await this.plugin.store.bulkUpdate(
+          ids,
+          picker.value as WatchStatus | "later" | "remove_later" | "keep" | "hide" | "reset_filter",
+        );
       this.checked.clear();
       this.renderVideoList();
       new Notice(this.plugin.store.hasSaveError ? t("memoryOnly") : count === 1 ? t("updatedOne") : t("updated")+count+t("videoSuffix"));
@@ -962,6 +1039,7 @@ export class OpenTubeDashboardView extends ItemView {
       if (state === "welcome") {
         button(t("paste"), () => this.pasteVideo()).addClass("mod-cta");
         button(t("guided"), () => setup(this.plugin));
+        button(t("courses"), () => this.openCourses());
         button(t("addChannel"), () => this.openAddChannelModal());
         button(t("importLibrary"), () => new ImportExportModal(this.app, this.plugin.store).open());
         this.renderThumbnailChoice(empty, false);
@@ -1118,10 +1196,11 @@ export class OpenTubeDashboardView extends ItemView {
     const chBtn = metaRow.createEl("button", {
       cls: "opentube-channel-link",
       text: video.channelTitle,
-      attr: { title: formatMessage("filterChannel",{channel:video.channelTitle}) },
+      attr: { title: video.courseOrigin ? t("courses") : formatMessage("filterChannel",{channel:video.channelTitle}) },
     });
     chBtn.addEventListener("click", (evt) => {
       evt.stopPropagation();
+      if (video.courseOrigin) return this.openCourses();
       this.controller.selectChannel(this.plugin.store.getChannel(video.channelId) ? video.channelId : video.playlistIds?.[0] ?? video.channelId);
       this.renderAll();
     });
@@ -1129,7 +1208,7 @@ export class OpenTubeDashboardView extends ItemView {
     metaRow.createSpan({ cls: "opentube-dot", text: "•" });
     metaRow.createSpan({
       cls: "opentube-date",
-      text: formatShortDate(video.publishedAt),
+      text: (video.courseOrigin ? t("courseImported")+" " : "") + formatShortDate(video.publishedAt),
       attr: { title: new Date(video.publishedAt).toLocaleString() },
     });
 
@@ -1146,6 +1225,13 @@ export class OpenTubeDashboardView extends ItemView {
             t("archivedHelp"),
         },
       });
+    }
+    if (video.filterOverride === "keep") {
+      metaRow.createSpan({ cls: "opentube-archived-tag", text: t("keptTag") });
+    } else if (video.filterOverride === "hide") {
+      metaRow.createSpan({ cls: "opentube-archived-tag", text: t("hiddenVideos") });
+    } else if (this.controller.state.status === "hidden") {
+      metaRow.createSpan({ cls: "opentube-archived-tag", text: t("filteredTag") });
     }
 
     // Quick actions
@@ -1204,6 +1290,15 @@ export class OpenTubeDashboardView extends ItemView {
             drafts: this.plugin.drafts,
             onMetadata: (format, seconds) => this.plugin.store.setVideoMetadata(video.id,format,seconds),
             onTranscript: v => new TranscriptModal(this.plugin,v).open(),
+            onDownloadTranscript: this.plugin.canDownloadCaptions?.()
+              ? async (v) => {
+                  try { await this.plugin.downloadVideoCaptions(v); }
+                  catch (err) { new Notice(actionMessage(err)); }
+                }
+              : undefined,
+            onFilterOverrideChange: async (v, override) => {
+              await this.plugin.store.setVideoFilterOverride(v.id, override);
+            },
             onChoosePlayer: (v) => this.choosePlayer(v),
             onStatusChange: async (v, s) => {
               await this.plugin.store.setVideoStatus(v.id, s);
@@ -1211,6 +1306,7 @@ export class OpenTubeDashboardView extends ItemView {
             onToggleWatchLater: async (v) => {
               await this.plugin.store.toggleWatchLater(v.id);
             },
+            checkEntry: (entry) => this.checkVideoEntry(video.id, entry),
             onCreateOrOpenNote: (v, notes) => this.createOrOpenVideoNote(v, notes),
             onSaveToOpenMarks: (v) => this.saveToOpenMarks(v),
             onRemoveBookmark: v => new RemoveBookmarkModal(this.plugin,v).open(),
@@ -1223,6 +1319,36 @@ export class OpenTubeDashboardView extends ItemView {
       if (video.savedToOpenMarks) {
         menu.addItem(i => i.setTitle(t("removeBookmark")).setIcon("bookmark-minus")
           .onClick(() => new RemoveBookmarkModal(this.plugin,video).open()));
+      }
+      menu.addSeparator();
+      menu.addItem(i =>
+        i
+          .setTitle(t("keepVideo"))
+          .setChecked(video.filterOverride === "keep")
+          .onClick(() =>
+            void this.plugin.store.setVideoFilterOverride(
+              video.id,
+              video.filterOverride === "keep" ? null : "keep",
+            ),
+          ),
+      );
+      menu.addItem(i =>
+        i
+          .setTitle(t("hideVideo"))
+          .setChecked(video.filterOverride === "hide")
+          .onClick(() =>
+            void this.plugin.store.setVideoFilterOverride(
+              video.id,
+              video.filterOverride === "hide" ? null : "hide",
+            ),
+          ),
+      );
+      if (video.filterOverride) {
+        menu.addItem(i =>
+          i
+            .setTitle(t("resetVideoFilter"))
+            .onClick(() => void this.plugin.store.setVideoFilterOverride(video.id, null)),
+        );
       }
       menu.addSeparator();
       for (const status of ["watched","watching","unwatched","new"] as const) {
@@ -1342,6 +1468,13 @@ export class OpenTubeDashboardView extends ItemView {
 
   // ---------- Actions ----------
 
+  private openCourses(): void {
+    new CourseModal(this.app, this.plugin.store, id => {
+      const video = this.plugin.store.getVideo(id);
+      if (video) this.playDefault(video);
+    }, isDesktopCaptionSupported() ? course => this.plugin.openCourseCaptions(course) : undefined).open();
+  }
+
   private openAddChannelModal(): void {
     new AddChannelModal(
       this.app,
@@ -1389,7 +1522,7 @@ export class OpenTubeDashboardView extends ItemView {
     else void this.openVideoOnYouTube(video);
   }
 
-  private pasteVideo(): void {
+  pasteVideo(): void {
     const modal = new Modal(this.app);
     modal.titleEl.setText(t("paste"));
     const root = modal.contentEl;
@@ -1398,14 +1531,18 @@ export class OpenTubeDashboardView extends ItemView {
     const url = form.createEl("input",{type:"text",attr:{placeholder:t("url"),"aria-label":t("url"),maxlength:"2048"}});
     const title = form.createEl("input",{type:"text",attr:{placeholder:t("newTitle"),"aria-label":t("videoTitle"),maxlength:"300"}});
     const error = form.createEl("p",{attr:{role:"alert"}});
-    const play = form.createEl("button",{type:"submit",cls:"mod-cta",text:t("play")});
-    const note = form.createEl("button",{type:"button",text:t("createNote")});
+    const play = form.createEl("button",{cls:"mod-cta",text:t("play")});
+    play.type = "submit";
+    const note = form.createEl("button",{text:t("createNote")});
+    note.type = "button";
     const run = async (embed:boolean) => {
       if (play.disabled) return;
       play.disabled = note.disabled = true;
       try {
         const id = videoId(url.value);
         const video = this.plugin.store.getVideo(id) ?? {id,title:sanitizeText(title.value,300) || "YouTube video " + id};
+        dismissTouchKeyboard(url);
+        dismissTouchKeyboard(title);
         if (embed) {
           modal.close();
           this.playEmbedded(video);
@@ -1417,8 +1554,15 @@ export class OpenTubeDashboardView extends ItemView {
         error.setText(actionMessage(e,"openVideoError"));
       } finally { play.disabled = note.disabled = false; }
     };
-    form.onsubmit = event => { event.preventDefault(); void run(true); };
-    note.onclick = () => void run(false);
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (event.submitter === note) return;
+      void run(true);
+    };
+    note.onclick = event => {
+      event.preventDefault();
+      void run(false);
+    };
     modal.open();
     url.focus();
   }
@@ -1434,37 +1578,131 @@ export class OpenTubeDashboardView extends ItemView {
     }
   }
 
-  private playEmbedded(video: Pick<VideoItem,"id"|"title">): void {
+  private checkVideoEntry(id: string, entry: string): Promise<boolean> {
+    const store = this.plugin.store;
+    return this.plugin.noteService.hasDraftEntry(id, entry, store.getSettings(), store.getVideo(id));
+  }
+
+  playEmbedded(video: Pick<VideoItem,"id"|"title">, start?: number, source = this.containerEl?.ownerDocument): void {
+      if (source?.defaultView?.closed) throw new Error(t("openVideoError"));
       const modal = new Modal(this.app);
+      if (start !== undefined && (!Number.isSafeInteger(start) || start < 0)) start = undefined;
+      this.plugin.activePlayer?.close();
       this.plugin.store.activity.record("embed");
       modal.modalEl.addClass("opentube-player");
       modal.titleEl.setText(video.title);
+      let dispose: (() => void) | undefined;
+    let playerWindow: Window | null | undefined;
+    const closeWithWindow = () => modal.close();
+      modal.onClose = () => {
+        if (this.plugin.activePlayer === modal) this.plugin.activePlayer = undefined;
+      playerWindow?.removeEventListener?.("pagehide", closeWithWindow);
+        try { dispose?.(); } finally { modal.contentEl.empty(); }
+      };
+      this.plugin.activePlayer = modal;
+      try {
+        // Obsidian may target Settings. Route the empty modal before the iframe
+        // loads so navigation and message listeners belong to the source window.
+        // Never restore a selection from Settings when the player closes.
+        if (source && typeof activeDocument !== "undefined" && activeDocument !== source) {
+          modal.shouldRestoreSelection = false;
+        }
+        modal.open();
+        if (source && modal.containerEl && modal.containerEl.ownerDocument !== source) {
+          source.body.appendChild(modal.containerEl);
+          source.defaultView?.focus();
+        }
+        dispose = this.mountPlayer(modal, video, start);
+        playerWindow = modal.contentEl.ownerDocument?.defaultView;
+        playerWindow?.addEventListener?.("pagehide", closeWithWindow);
+      } catch (error) {
+        modal.close();
+        if (this.plugin.activePlayer === modal) modal.onClose();
+        throw error;
+      }
+  }
+
+  private mountPlayer(modal: Modal, video: Pick<VideoItem,"id"|"title">, start?: number): () => void {
+      const win =
+        (modal.contentEl as { ownerDocument?: Document } | undefined)?.ownerDocument?.defaultView ??
+        this.containerEl?.ownerDocument?.defaultView;
+      const ipad = isIpadEnvironment(win);
+      if (ipad) {
+        modal.modalEl.addClass("is-ipad");
+        const banner = modal.contentEl.createDiv({ cls: "ot-ipad-beta-banner" });
+        banner.createSpan({ cls: "ot-ipad-beta-badge", text: t("ipadBetaLabel") });
+        banner.createSpan({ text: t("ipadBetaPlayerNote") });
+      }
       const playback=modal.contentEl.createDiv({cls:"ot-playback-body"});
+      const embedSrc =
+        "https://www.youtube-nocookie.com/embed/" +
+        encodeURIComponent(video.id) +
+        "?enablejsapi=1" +
+        (start !== undefined ? "&start="+start : "") +
+        (ipad ? "&playsinline=1" : "");
       const frame = playback.createEl("iframe", {attr:{
-        src:"https://www.youtube-nocookie.com/embed/" + encodeURIComponent(video.id) + "?enablejsapi=1",
+        src:embedSrc,
         title:video.title, allow:"encrypted-media; picture-in-picture; fullscreen",
         referrerpolicy:"strict-origin-when-cross-origin", allowfullscreen:""
       }});
+      let refreshTranscriptPanel: (() => void) | undefined;
+      let showCue: ((seconds?:number)=>void)|undefined;
+      let generation=0;
+      const refreshBody=async()=>{
+        const token=++generation;
+        try {
+          const raw=await this.plugin.noteService.savedBody(video.id,this.plugin.store.getSettings(),this.plugin.store.getVideo(video.id));
+          if (token!==generation || !saved.isConnected) return;
+          saved.textContent=raw;
+          saved.hidden=!raw;
+        } catch {
+          if (token===generation) {saved.hidden=false;saved.textContent=t("readError");}
+        }
+      };
       const dispose = captureControls(playback,frame,video.id,
         entry => this.noteForLink(video,entry,false),this.plugin.drafts,modal.scope,this.plugin.store.getSettings().captureKey,
         () => this.plugin.noteService.savedMoments(video.id,this.plugin.store.getSettings(),this.plugin.store.getVideo(video.id)),
-        seek=>playerTranscript(modal.contentEl,this.plugin,video,seek));
+        (seek,onNoteSaved) => {
+          refreshTranscriptPanel = playerTranscript(modal.contentEl,this.plugin,video,seek,fn=>{showCue=fn;},start,onNoteSaved);
+        },
+        entry => this.checkVideoEntry(video.id, entry),seconds=>showCue?.(seconds),()=>void refreshBody());
+      const saved=playback.createDiv({cls:"ot-saved-body",attr:{role:"region","aria-label":t("savedBody"),tabindex:"0"}});
+      saved.hidden=true;
       playback.createEl("p", {text:t("blocked")});
       playback.createEl("button",{text:t("browser")}).addEventListener("click", () => {
         modal.close();
-        void this.openVideoOnYouTube(video);
+        if (start === undefined) void this.openVideoOnYouTube(video);
+        else void this.openVideoOnYouTube(video, start);
       });
       playback.createEl("button",{text:t("closePlayer")}).onclick = () => modal.close();
-      modal.onClose = () => { dispose(); modal.contentEl.empty(); };
-      modal.open();
-      if (this.plugin.store.getVideo(video.id)) void this.plugin.store.recordVideoOpened(video.id);
+      void refreshBody();
+      void this.recordOpen(video.id);
+      this.plugin.maybeAutoDownloadCaptionsOnOpen?.(video, () => refreshTranscriptPanel?.());
+      return dispose;
   }
 
-  private async openVideoOnYouTube(video: Pick<VideoItem,"id"|"title">): Promise<void> {
-    // Strictly records lastOpenedAt ONLY — NEVER marks video as watched!
-    if (this.plugin.store.getVideo(video.id)) await this.plugin.store.recordVideoOpened(video.id);
+  private async recordOpen(id: string): Promise<void> {
+    try {
+      if (this.plugin.store.getVideo(id)) await this.plugin.store.recordVideoOpened(id);
+    } catch {
+      new Notice(t("openTimeError"));
+    }
+  }
+
+  private openVideoOnYouTube(video: Pick<VideoItem,"id"|"title">, start?: number): void {
+    // Keep window.open in the click handler even when a vault save is slow.
+    const win = this.rootEl?.ownerDocument.defaultView ?? this.containerEl?.ownerDocument.defaultView;
+    const time = start !== undefined && Number.isSafeInteger(start) && start >= 0 ? start : null;
+    try {
+      if (!win) throw Error();
+      win.open(jump(video.id,time), "_blank", "noopener,noreferrer");
+    } catch {
+      new Notice(t("openVideoError"));
+      return;
+    }
     this.plugin.store.activity.record("browser");
-    this.rootEl.ownerDocument.defaultView?.open(buildWatchUrl(video.id), "_blank", "noopener,noreferrer");
+    void this.recordOpen(video.id);
+    this.plugin.maybeAutoDownloadCaptionsOnOpen?.(video);
   }
 
   private async openNoteSafely(video: VideoItem): Promise<void> {
@@ -1478,15 +1716,13 @@ export class OpenTubeDashboardView extends ItemView {
     open = true,
   ): Promise<void> {
     const channel = this.plugin.store.getChannel(video.channelId);
-    const colPath = channel?.collectionId
-      ? this.plugin.store.getCollectionPath(channel.collectionId)
-      : "";
+    const colPaths = channel ? this.plugin.store.getChannelCollectionPaths(channel.id) : [];
     const settings = this.plugin.store.getSettings();
 
     const result = await this.plugin.noteService.createOrUpdateVideoNote(
       video,
       channel,
-      colPath,
+      colPaths,
       settings,
       personalNotes,
     );
@@ -1509,17 +1745,15 @@ export class OpenTubeDashboardView extends ItemView {
 
   private async saveToOpenMarks(video: VideoItem): Promise<void> {
     const channel = this.plugin.store.getChannel(video.channelId);
-    const colPath = channel?.collectionId
-      ? this.plugin.store.getCollectionPath(channel.collectionId)
-      : "";
+    const colPaths = channel ? this.plugin.store.getChannelCollectionPaths(channel.id) : [];
     try {
-      await this.saveBookmark(video,colPath);
+      await this.saveBookmark(video, colPaths);
     } catch (error) {
       new Notice(t("bookmarkError") + (error instanceof Error ? error.message : String(error)));
     }
   }
 
-  private async saveBookmark(video: VideoItem, colPath: string): Promise<void> {
+  private async saveBookmark(video: VideoItem, colPath: string | readonly string[]): Promise<void> {
     const res = await this.plugin.openMarksBridge.saveVideo(
       video,
       colPath,

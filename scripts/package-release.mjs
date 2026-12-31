@@ -1,3 +1,4 @@
+import { validVersion } from "./release-version.mjs";
 import { createHash } from "node:crypto";
 import { execFileSync } from "child_process";
 import fs from "fs";
@@ -13,7 +14,7 @@ const manifest = JSON.parse(
 const version = manifest.version;
 execFileSync(process.execPath, [path.join(rootDir,"scripts","check-release.mjs")], {stdio:"inherit"});
 const readJson = name => JSON.parse(fs.readFileSync(path.join(rootDir,name),"utf8"));
-if (manifest.id !== "opentube" || !/^\d+\.\d+\.\d+$/.test(version) ||
+if (manifest.id !== "opentube" || !validVersion(version) ||
     readJson("package.json").version !== version || readJson("package-lock.json").version !== version ||
     readJson("versions.json")[version] !== manifest.minAppVersion ||
     !manifest.author || !manifest.description || typeof manifest.isDesktopOnly !== "boolean") {

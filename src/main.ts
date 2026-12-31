@@ -1,11 +1,23 @@
+import { ClipperPlayback } from "./ui/clipperPlayback";
+import { clipperNoteSizeLimit, readClippedTranscript } from "./services/clipperTranscript";
+import { videoProperties } from "./services/videoProperties";
+import { TranscriptError } from "./services/transcriptError";
+import { CourseCaptionModal } from "./ui/courseCaptionModal";
+import type { Course } from "./services/courses";
 import { bookmarkPath, movedBookmark } from "./services/bookmarkFiles";
+import { CaptionPrefsStore, type CaptionLanguage } from "./storage/captionPrefs";
 import { DraftRecovery } from "./storage/draftRecovery";
+import { actionMessage, formatMessage, t } from "./ui/i18n";
 import { TranscriptModal } from "./ui/transcriptModal";
 import { VideoDrafts } from "./services/drafts";
+import {
+  YtDlpCaptionDownloader,
+  type CaptionDownloadResult,
+} from "./services/ytDlpCaptions";
 import { Recovery } from "./storage/recovery";
 import { setup, shortcuts, privacy } from "./ui/tools";
-import { Notice, Plugin, WorkspaceLeaf } from "obsidian";
-import { OpenTubeData } from "./types/models";
+import { getFrontMatterInfo, MarkdownView, Notice, parseYaml, Plugin, WorkspaceLeaf } from "obsidian";
+import { OpenTubeData, VideoItem } from "./types/models";
 import { OpenTubeStore, StorageAdapter } from "./storage/store";
 import { ObsidianHttpClient } from "./network/httpClient";
 import { HostRateLimiter } from "./network/rateLimiter";
@@ -19,6 +31,8 @@ import { AddChannelModal, ImportExportModal } from "./ui/modals";
 
 export default class OpenTubePlugin extends Plugin {
   readonly drafts = new VideoDrafts();
+  captionPrefs!: CaptionPrefsStore;
+  captionDownloader!: YtDlpCaptionDownloader;
   store!: OpenTubeStore;
   httpClient!: ObsidianHttpClient;
   rateLimiter!: HostRateLimiter;
@@ -38,9 +52,9 @@ export default class OpenTubePlugin extends Plugin {
     };
 
     this.store = new OpenTubeStore(storageAdapter, new Recovery(this.app.vault.adapter,
-      this.manifest.dir || this.app.vault.configDir + "/plugins/opentube"));
+      this.manifest.dir || this.app.vault.configDir + "/plugins/" + this.manifest.id));
     await this.store.load();
-    this.drafts.connect(new DraftRecovery(this.app,message=>{ new Notice(message,12000); }));
+    this.drafts.connect(new DraftRecovery(this.app,message=>{ new Notice(message,12000); }, this.manifest.id));
     this.unsubscribeSave = this.store.subscribe(({ kinds }) => {
       if (!kinds.has("save-state")) return;
       new Notice(this.store.hasSaveError
@@ -66,6 +80,14 @@ export default class OpenTubePlugin extends Plugin {
 
     const vaultAdapter = new ObsidianVaultAdapter(this.app);
     this.noteService = new NoteService(vaultAdapter);
+    this.captionPrefs = new CaptionPrefsStore(
+      this.app,
+    );
+    this.captionDownloader = new YtDlpCaptionDownloader(
+      () => vaultAdapter,
+      () => this.captionPrefs.get(),
+      { timing: { storage: this.app } },
+    );
     let pending = Promise.resolve();
     this.register(this.store.subscribe(({ syncWatchFields, affectedVideoIds }) => {
       if (!syncWatchFields || !affectedVideoIds) return;
@@ -99,10 +121,35 @@ export default class OpenTubePlugin extends Plugin {
         void this.store.reconcileBookmarks(ref => movedBookmark(ref, file.path));
       }));
       this.registerEvent(vault.on("rename", (file, old) => {
+        void this.store.relocateVideoNotes(path => movedBookmark(path, old, file.path))
+          .catch(err => new Notice(actionMessage(err)));
         void this.store.reconcileBookmarks(ref => movedBookmark(ref, old, file.path));
       }));
       this.register(this.store.subscribe(({kinds}) => { if (kinds.has("all")) check(); }));
       check();
+    });
+
+    this.registerMarkdownPostProcessor?.((el,ctx) => {
+      const fields = videoProperties(ctx.frontmatter);
+      const id = fields?.video_id;
+      if (fields?.type!=="youtube-video" || typeof id!=="string" || !/^[\w-]{11}$/.test(id)) return;
+      for (const link of Array.from(el.querySelectorAll("a[href]"))) {
+        const match=/^https:\/\/www\.youtube\.com\/watch\?v=([\w-]{11})(?:&t=(\d{1,8})s)?$/.exec(link.getAttribute("href") ?? "");
+        if (!match || match[1]!==id || link.nextElementSibling?.classList.contains("ot-play-here")) continue;
+        const start=Number(match[2] ?? 0);
+        if (start>31536000) continue;
+        const button=el.ownerDocument.createElement("button");
+        button.className="ot-play-here";
+        button.textContent=t("playHere");
+        button.type="button";
+        button.onclick=event=>{
+          event.preventDefault();
+          event.stopPropagation();
+          const title=this.store.getVideo(id)?.title || (typeof fields.title === "string" && fields.title || id);
+          void this.playFromNote({id,title},start,button.ownerDocument).catch(()=>new Notice(t("openVideoError")));
+        };
+        link.after(button);
+      }
     });
 
     this.registerView(
@@ -119,6 +166,61 @@ export default class OpenTubePlugin extends Plugin {
       name: "Open dashboard",
       callback: () => {
         void this.activateDashboardView();
+      },
+    });
+
+    this.addCommand({
+      id: "play-clipper-transcript",
+      name: "Play Web Clipper transcript",
+      callback: async () => {
+        const workspace = this.app.workspace;
+        const view = workspace.getActiveViewOfType(MarkdownView);
+        const file = view?.file;
+        if (!file || file.extension !== "md" || file.stat.size > clipperNoteSizeLimit) {
+          new Notice("Open a Web Clipper Markdown note with a YouTube transcript.");
+          return;
+        }
+        try {
+          const markdown = await this.app.vault.read(file);
+          const info = getFrontMatterInfo(markdown);
+          const fields: unknown = info.exists ? parseYaml(info.frontmatter) : undefined;
+          const clip = fields && typeof fields === "object" && !Array.isArray(fields)
+            ? readClippedTranscript(markdown, fields as Record<string, unknown>, file.basename)
+            : undefined;
+          if (!clip) {
+            new Notice("No supported YouTube source and timed Transcript section found.");
+            return;
+          }
+          if (workspace.getActiveViewOfType(MarkdownView) !== view || view.file !== file) return;
+          const source = view.containerEl.ownerDocument;
+          this.activePlayer?.close();
+          const modal = new ClipperPlayback(this.app, clip, () => {
+            if (this.activePlayer === modal) this.activePlayer = undefined;
+          });
+          this.activePlayer = modal;
+          try {
+            modal.openForNote(source);
+            this.store.activity.record("embed");
+          } catch (error) {
+            modal.close();
+            if (this.activePlayer === modal) modal.onClose();
+            throw error;
+          }
+        } catch {
+          new Notice("Could not open the Web Clipper transcript.");
+        }
+      },
+    });
+
+    this.addCommand({
+      id: "paste-video-link",
+      name: t("paste"),
+      callback: async () => {
+        try {
+          await this.activateDashboardView(true);
+        } catch {
+          new Notice(t("openVideoError"));
+        }
       },
     });
 
@@ -184,11 +286,75 @@ export default class OpenTubePlugin extends Plugin {
     }
   }
 
+  activePlayer?: { close(): void };
+
+  captionDialog?: CourseCaptionModal;
+
+  openCourseCaptions(course: Course): void {
+    if (this.captionDialog) return;
+    this.captionDialog = new CourseCaptionModal(this,course);
+    this.captionDialog.open();
+  }
+
   onunload(): void {
+    this.captionDialog?.close();
+    this.activePlayer?.close();
+    this.activePlayer = undefined;
+    this.captionDownloader?.dispose();
     this.drafts.clear();
     this.clearAutoRefreshTimers();
     this.unsubscribeSave?.();
     void this.store?.flushSave();
+  }
+
+  canDownloadCaptions(): boolean {
+    return Boolean(this.captionDownloader?.isAvailable());
+  }
+
+  async downloadVideoCaptions(
+    video: Pick<VideoItem, "id" | "title">,
+    options?: {
+      signal?: AbortSignal;
+      language?: CaptionLanguage;
+      background?: boolean;
+      silentExists?: boolean;
+    },
+  ): Promise<CaptionDownloadResult> {
+    const res = await this.captionDownloader.download(video.id, video.title, {
+      signal: options?.signal,
+      language: options?.language,
+      background: options?.background,
+    });
+    if (res.status === "exists") {
+      if (!options?.silentExists) {
+        new Notice(t("sameTranscript"));
+      }
+    } else {
+      new Notice(
+        formatMessage(
+          res.source === "manual" ? "downloadedManual" : "downloadedAuto",
+          { path: res.path },
+        ),
+      );
+    }
+    return res;
+  }
+
+  maybeAutoDownloadCaptionsOnOpen(
+    video: Pick<VideoItem, "id" | "title">,
+    onReady?: () => void,
+  ): void {
+    if (!this.captionDownloader?.shouldAutoDownloadOnOpen()) return;
+    void this.downloadVideoCaptions(video, { silentExists: true, background: true })
+      .then((res) => {
+        if (res.status === "downloaded") {
+          onReady?.();
+        }
+      })
+      .catch((err: unknown) => {
+        if (err instanceof TranscriptError && err.code === "trCancelled") return;
+        new Notice(actionMessage(err));
+      });
   }
 
   private clearAutoRefreshTimers(): void {
@@ -244,7 +410,17 @@ export default class OpenTubePlugin extends Plugin {
     }
   }
 
-  async activateDashboardView(): Promise<void> {
+  private async playFromNote(video:Pick<VideoItem,"id"|"title">,start:number,source:Document) {
+    const workspace=this.app.workspace;
+    const dashboard=workspace.getLeavesOfType(OPENTUBE_VIEW_TYPE).find(l=>l.view instanceof OpenTubeDashboardView);
+    const leaf=dashboard ?? workspace.getMostRecentLeaf();
+    if (!leaf) throw Error(t("openVideoError"));
+    // Reuse the player without opening or focusing a dashboard tab.
+    const host=leaf.view instanceof OpenTubeDashboardView ? leaf.view : new OpenTubeDashboardView(leaf,this);
+    host.playEmbedded(video,start,source);
+  }
+
+  async activateDashboardView(paste = false, review?: Pick<VideoItem,"id"|"title"> & {start:number}): Promise<void> {
     const { workspace } = this.app;
     let leaf: WorkspaceLeaf | null = null;
     const leaves = workspace.getLeavesOfType(OPENTUBE_VIEW_TYPE);
@@ -260,6 +436,13 @@ export default class OpenTubePlugin extends Plugin {
       // Legacy workspaces may only support setActiveLeaf.
       if (typeof workspace.revealLeaf === "function") await workspace.revealLeaf(leaf);
       else workspace.setActiveLeaf(leaf, {focus:true});
+      if (review) {
+        if (!(leaf.view instanceof OpenTubeDashboardView)) throw Error(t("openVideoError"));
+        leaf.view.playEmbedded(review, review.start);
+      } else if (paste) {
+        if (!(leaf.view instanceof OpenTubeDashboardView)) throw Error(t("openVideoError"));
+        leaf.view.pasteVideo();
+      }
     }
   }
 

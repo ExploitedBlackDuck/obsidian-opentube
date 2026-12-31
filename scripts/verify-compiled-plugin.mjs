@@ -6,9 +6,10 @@ import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
-const bundleDir = process.argv.includes("--mobile") ? path.join(rootDir,"release/mobile/opentube") : rootDir;
+const bundleDir = process.argv.includes("--mobile") ? path.join(rootDir,"release/mobile/opentube-ipad-beta") : rootDir;
 const mainJsPath = path.join(bundleDir, "main.js");
-const dataJsonPath = path.join(rootDir,"demo-vault",".obsidian","plugins","opentube","data.json");
+const { id: demoPluginId } = JSON.parse(fs.readFileSync(path.join(rootDir, "manifest.json"), "utf8"));
+const dataJsonPath = path.join(rootDir, "demo-vault", ".obsidian", "plugins", demoPluginId, "data.json");
 
 // Verify compiled CJS bundle loads cleanly against a realistic Obsidian runtime shim
 // and exercises real onload(), store loading, demo data integrity, view/command registration,
@@ -183,7 +184,15 @@ const summary = {
 };
 
 assert.deepEqual(summary.registeredViews, ["opentube-dashboard-view"]);
-assert.equal(new Set(summary.registeredCommands).size, 10);
+const clipperBeta = manifest.id === "opentube-clipper-beta";
+assert.equal(new Set(summary.registeredCommands).size, clipperBeta ? 12 : 11);
+if (clipperBeta) assert.ok(summary.registeredCommands.includes("play-clipper-transcript"));
+assert.ok(summary.registeredCommands.includes("paste-video-link"));
+if (process.argv.includes("--mobile")) {
+  assert.equal(manifest.id, "opentube-ipad-beta");
+  assert.equal(manifest.isDesktopOnly, false);
+  assert.equal(plugin.canDownloadCaptions(), false);
+}
 assert.ok(summary.registeredCommands.includes("import-transcript"));
 assert.ok(summary.registeredCommands.includes("search-transcripts"));
 assert.equal(summary.settingTabsCount, 1);

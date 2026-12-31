@@ -9,5 +9,6 @@ registerHooks({
   }
 });
 
-// The desktop host provides browser timers.
+// The desktop host provides browser timers and desktop compile flag.
 globalThis.window ??= { setTimeout, clearTimeout };
+globalThis.OT_MOBILE ??= false;

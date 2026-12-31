@@ -1,6 +1,9 @@
 import { formatOf } from "./videoFormat";
+import { courseVideoIdsFromData, isVideoHidden } from "./videoFilter";
 import {
+  Collection,
   DateRangeFilter,
+  getChannelCollectionIds,
   LibraryCounts,
   OpenTubeData,
   VideoItem,
@@ -8,6 +11,21 @@ import {
 } from "../types/models";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+function getCollectionPathText(
+  collections: Record<string, Collection>,
+  colId: string,
+): string {
+  const parts: string[] = [];
+  const seen = new Set<string>();
+  let cur: Collection | undefined = collections[colId];
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    parts.unshift(cur.name);
+    cur = cur.parentId ? collections[cur.parentId] : undefined;
+  }
+  return parts.join(" ");
+}
 
 function getCollectionSubtree(
   data: OpenTubeData,
@@ -80,19 +98,39 @@ export function queryVideos(data: OpenTubeData, query: VideoQuery): VideoItem[] 
     .split(/\s+/)
     .filter(Boolean);
 
+  const hasChannelRules = Object.values(data.channels).some(
+    (ch) => Boolean(ch.includeTerms?.length || ch.excludeTerms?.length),
+  );
+  const courseIds = hasChannelRules ? courseVideoIdsFromData(data) : undefined;
+  const wantHidden = query.status === "hidden" || query.visibility === "hidden";
+  const wantAllVisibility = query.visibility === "all";
+
   const results: VideoItem[] = [];
 
   for (const video of Object.values(data.videos)) {
+    const hidden =
+      !hasChannelRules && !video.filterOverride
+        ? false
+        : isVideoHidden(video, data, courseIds);
+    if (wantHidden) {
+      if (!hidden) continue;
+    } else if (!wantAllVisibility && hidden) {
+      continue;
+    }
+
     if (query.format && query.format !== "all" && formatOf(video) !== query.format) continue;
-    // 1. Sidebar section scope
-    if (query.sidebarSection === "unwatched" && !isUnwatchedQueueStatus(video)) {
-      continue;
-    }
-    if (query.sidebarSection === "watch_later" && !video.watchLater) {
-      continue;
-    }
-    if (query.sidebarSection === "watched" && video.watchStatus !== "watched") {
-      continue;
+
+    // 1. Sidebar section scope (when explicitly viewing hidden videos via status="hidden", show across statuses)
+    if (query.status !== "hidden") {
+      if (query.sidebarSection === "unwatched" && !isUnwatchedQueueStatus(video)) {
+        continue;
+      }
+      if (query.sidebarSection === "watch_later" && !video.watchLater) {
+        continue;
+      }
+      if (query.sidebarSection === "watched" && video.watchStatus !== "watched") {
+        continue;
+      }
     }
 
     // 2. Channel filter
@@ -100,16 +138,20 @@ export function queryVideos(data: OpenTubeData, query: VideoQuery): VideoItem[] 
       continue;
     }
 
-    // 3. Collection filter (recursive over nested collections by default)
+    // 3. Collection filter (recursive over nested collections & all channel memberships, deduplicated per video)
     if (allowedCollectionIds) {
-      if (![video.channelId,...(video.playlistIds ?? [])].some(id =>
-        allowedCollectionIds.has(data.channels[id]?.collectionId ?? ""))) {
+      const matched = [video.channelId, ...(video.playlistIds ?? [])].some((id) =>
+        getChannelCollectionIds(data.channels[id], data.collections).some((cid) =>
+          allowedCollectionIds.has(cid),
+        ),
+      );
+      if (!matched) {
         continue;
       }
     }
 
     // 4. Status filter
-    if (query.status && query.status !== "all") {
+    if (query.status && query.status !== "all" && query.status !== "hidden") {
       if (query.status === "unwatched_queue") {
         if (!isUnwatchedQueueStatus(video)) continue;
       } else if (query.status === "watch_later") {
@@ -127,14 +169,15 @@ export function queryVideos(data: OpenTubeData, query: VideoQuery): VideoItem[] 
       }
     }
 
-    // 6. Full-text search across saved metadata
+    // 6. Full-text search across saved metadata (including all assigned collection hierarchies)
     if (searchTokens.length > 0) {
-      const ch = data.channels[video.channelId];
-      const colName = ch?.collectionId
-        ? data.collections[ch.collectionId]?.name ?? ""
-        : "";
+      const sourceIds = [video.channelId, ...(video.playlistIds ?? [])];
+      const colNames = sourceIds
+        .flatMap((id) => getChannelCollectionIds(data.channels[id], data.collections))
+        .map((cid) => getCollectionPathText(data.collections, cid))
+        .join(" ");
       const lists = video.playlistIds?.map(id => data.channels[id]?.title).join(" ") ?? "";
-      const haystack = `${video.title} ${video.channelTitle} ${video.description} ${video.id} ${colName} ${lists}`.toLowerCase();
+      const haystack = `${video.title} ${video.channelTitle} ${video.description} ${video.id} ${colNames} ${lists}`.toLowerCase();
       let allMatch = true;
       for (const token of searchTokens) {
         if (!haystack.includes(token)) {
@@ -171,7 +214,7 @@ export function queryVideos(data: OpenTubeData, query: VideoQuery): VideoItem[] 
 }
 
 /**
- * Computes all sidebar badge counts (global, per-channel, and rolled-up nested collections)
+ * Computes all sidebar badge counts (global, per-channel, and deduplicated rolled-up nested collections)
  * in a single linear pass over videos + ancestor walk over collections.
  */
 export function computeLibraryCounts(data: OpenTubeData): LibraryCounts {
@@ -182,6 +225,8 @@ export function computeLibraryCounts(data: OpenTubeData): LibraryCounts {
     watching: 0,
     watched: 0,
     watchLater: 0,
+    hiddenTotal: 0,
+    hiddenByChannel: {},
     newByChannel: {},
     unwatchedByChannel: {},
     totalByChannel: {},
@@ -193,6 +238,7 @@ export function computeLibraryCounts(data: OpenTubeData): LibraryCounts {
     counts.newByChannel[chId] = 0;
     counts.unwatchedByChannel[chId] = 0;
     counts.totalByChannel[chId] = 0;
+    counts.hiddenByChannel![chId] = 0;
   }
 
   for (const colId of Object.keys(data.collections)) {
@@ -200,7 +246,26 @@ export function computeLibraryCounts(data: OpenTubeData): LibraryCounts {
     counts.unwatchedByCollection[colId] = 0;
   }
 
+  const hasChannelRules = Object.values(data.channels).some(
+    (ch) => Boolean(ch.includeTerms?.length || ch.excludeTerms?.length),
+  );
+  const courseIds = hasChannelRules ? courseVideoIdsFromData(data) : undefined;
+
   for (const video of Object.values(data.videos)) {
+    const hidden =
+      !hasChannelRules && !video.filterOverride
+        ? false
+        : isVideoHidden(video, data, courseIds);
+    if (hidden) {
+      counts.hiddenTotal = (counts.hiddenTotal ?? 0) + 1;
+      counts.hiddenByChannel![video.channelId] =
+        (counts.hiddenByChannel![video.channelId] ?? 0) + 1;
+      for (const pid of video.playlistIds ?? []) {
+        counts.hiddenByChannel![pid] = (counts.hiddenByChannel![pid] ?? 0) + 1;
+      }
+      continue;
+    }
+
     counts.all += 1;
     counts.totalByChannel[video.channelId] =
       (counts.totalByChannel[video.channelId] ?? 0) + 1;
@@ -233,21 +298,28 @@ export function computeLibraryCounts(data: OpenTubeData): LibraryCounts {
       if (isNew) counts.newByChannel[id] = (counts.newByChannel[id] ?? 0) + 1;
       if (isUnwatched) counts.unwatchedByChannel[id] = (counts.unwatchedByChannel[id] ?? 0) + 1;
     }
-    // Roll up counts into the channel's collection and all ancestor collections
+
+    // Roll up counts into all assigned collections and ancestor collections, deduplicated per video
     const visited = new Set<string>();
-    for (const source of [video.channelId,...(video.playlistIds ?? [])]) {
-    let colId = data.channels[source]?.collectionId ?? null;
-    while (colId && !visited.has(colId)) {
-      visited.add(colId);
-      if (isNew) {
-        counts.newByCollection[colId] = (counts.newByCollection[colId] ?? 0) + 1;
+    for (const source of [video.channelId, ...(video.playlistIds ?? [])]) {
+      for (const startColId of getChannelCollectionIds(data.channels[source], data.collections)) {
+        const branchGuard = new Set<string>();
+        let colId: string | null = startColId;
+        while (colId && !branchGuard.has(colId)) {
+          branchGuard.add(colId);
+          if (!visited.has(colId)) {
+            visited.add(colId);
+            if (isNew) {
+              counts.newByCollection[colId] = (counts.newByCollection[colId] ?? 0) + 1;
+            }
+            if (isUnwatched) {
+              counts.unwatchedByCollection[colId] =
+                (counts.unwatchedByCollection[colId] ?? 0) + 1;
+            }
+          }
+          colId = data.collections[colId]?.parentId ?? null;
+        }
       }
-      if (isUnwatched) {
-        counts.unwatchedByCollection[colId] =
-          (counts.unwatchedByCollection[colId] ?? 0) + 1;
-      }
-      colId = data.collections[colId]?.parentId ?? null;
-    }
     }
   }
 

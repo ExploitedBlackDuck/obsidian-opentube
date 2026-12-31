@@ -10,7 +10,14 @@ OpenTube - Obsidian YouTube Subscription Manager
 
 const mobile = process.argv[2] === "mobile";
 const prod = mobile || process.argv[2] === "production";
-const targetDir = "release/mobile/opentube";
+const targetDir = "release/mobile/opentube-ipad-beta";
+
+const desktopBuiltins = [
+    "node:child_process",
+    "node:fs/promises",
+    "node:os",
+    "node:path",
+  ];
 
 const context = await esbuild.context({
   banner: {
@@ -33,6 +40,7 @@ const context = await esbuild.context({
     "@lezer/highlight",
     "@lezer/tree",
     ...builtins,
+    ...desktopBuiltins,
   ],
   format: "cjs",
   // Keep optional desktop modules lazy in Obsidian’s CommonJS loader.
@@ -52,7 +60,7 @@ if (prod) {
   const inputs = Object.keys(metafile.inputs);
   const modules = new Set(Object.values(metafile.outputs).flatMap(output =>
     output.imports.filter(item => item.external).map(item => item.path)));
-  const allowed = ["obsidian"];
+  const allowed = mobile ? ["obsidian"] : ["obsidian", ...desktopBuiltins];
   if (!inputs.length || inputs.some(file => !file.startsWith("src/") || file.includes("/node_modules/")) ||
       [...modules].some(name => !allowed.includes(name))) {
     throw Error("Unexpected plugin dependency. Review the build inputs and external modules.");
@@ -60,10 +68,14 @@ if (prod) {
   console.log("Verified bundle inputs", inputs.length, [...modules]);
   if (mobile) {
     const bundle = fs.readFileSync(targetDir + "/main.js","utf8");
-    if (/child_process|\/usr\/bin\/open|require\(["'](?!obsidian["'])/.test(bundle))
+    if (/child_process|node:fs|node:os|node:path|\/usr\/bin\/open|require\(["'](?!obsidian["'])/.test(bundle))
       throw Error("Mobile build contains a desktop dependency");
     const manifest = JSON.parse(fs.readFileSync("manifest.json","utf8"));
-    fs.writeFileSync(targetDir + "/manifest.json",JSON.stringify({...manifest,isDesktopOnly:false},null,2)+"\n");
+    fs.writeFileSync(targetDir + "/manifest.json",JSON.stringify({
+      ...manifest, id:"opentube-ipad-beta", name:"OpenTube iPad Beta",
+      version:"2.5.0-beta.22", isDesktopOnly:false,
+      description:"Experimental iPad companion build for desktop beta.7. Test in a separate vault. No desktop caption downloads."
+    },null,2)+"\n");
     fs.copyFileSync("styles.css",targetDir + "/styles.css");
   }
   process.exit(0);

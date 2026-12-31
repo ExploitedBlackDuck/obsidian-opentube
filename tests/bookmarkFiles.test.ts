@@ -49,3 +49,17 @@ it("persists bookmark removal after restart without changing notes, queue or oth
   await reload.markSavedToOpenMarks(id,file);
   assert.equal(reload.getVideo(id)?.savedToOpenMarks,true);
 });
+
+it("persists a linked note rename and folder move without touching bookmarks",async()=>{
+  const adapter = new MemoryStorageAdapter(buildDemoLibraryData());
+  const store = new OpenTubeStore(adapter);
+  await store.load();
+  await store.markSavedToOpenMarks(id,file);
+  await store.linkVideoNote(id,"Videos/One.md");
+  await store.relocateVideoNotes(ref => movedBookmark(ref,"Videos/One.md","Videos/Two.md"));
+  await store.relocateVideoNotes(ref => movedBookmark(ref,"Videos","Study"));
+  const reopened = new OpenTubeStore(adapter);
+  await reopened.load();
+  assert.equal(reopened.getVideo(id)?.notePath,"Study/Two.md");
+  assert.equal(reopened.getVideo(id)?.openMarksRef,file);
+});

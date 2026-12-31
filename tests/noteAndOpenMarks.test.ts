@@ -211,7 +211,7 @@ describe("Automatic watch properties", () => {
     video.notePath = "OpenTube/Videos/test.md";
     video.watchStatus = "watched";
     video.watchLater = true;
-    const original = ["---", 'video_id: "dSysVid0001"', "status: new # keep", "watch_later: false", "custom: true", "---", "status: new", "my text"].join(nl);
+    const original = ["---", "type: youtube-video", 'video_id: "dSysVid0001"', "status: new # keep", "watch_later: false", "custom: true", "---", "status: new", "my text"].join(nl);
     await vault.create(video.notePath, original);
     await new NoteService(vault).syncWatchFields(video);
     expect(await vault.read(video.notePath)).toBe(original.replace("new #", "watched #").replace("false","true"));

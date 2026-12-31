@@ -807,7 +807,16 @@
   .opentube-header,.opentube-content { padding-inline:10px; }
   .opentube-filters { margin-inline:10px; }
   .opentube-search-wrap { flex-basis:100%; }
-  .opentube-video.is-list .opentube-thumb-wrap { display:none; }
+  .opentube-video.is-list { gap: 8px; padding: 6px; }
+  .opentube-video.is-list .opentube-thumb-wrap {
+    flex: none;
+    width: clamp(88px, 24cqi, 128px);
+    min-width: 0;
+    align-self: flex-start;
+  }
+  .opentube-video.is-list .opentube-video-meta { flex-wrap: wrap; }
+  .opentube-video.is-list .opentube-status-pill,
+  .opentube-video.is-list .opentube-wl-pill { font-size: 9px; padding: 1px 4px; }
   .opentube-select { max-width:100%; }
 }
 .ot-health { max-height:55vh; overflow:auto; }
@@ -970,6 +979,7 @@
 
 
 .ot-capture { display:grid; grid-template-columns: minmax(0,1fr) auto; gap:8px; margin:12px 0; }
+.ot-capture .ot-lecture { grid-column: 1 / -1; justify-self: start; min-height: 44px; }
 .ot-capture small { grid-column:1 / -1; color:var(--text-muted); }
 .ot-capture input, .ot-capture textarea { width:100%; min-width:0; }
 /* Leave room for the editor and controls in short desktop windows. */
@@ -1030,6 +1040,7 @@
 .ot-transcripts > textarea { resize: vertical; min-height: 8em; }
 .ot-tr-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--size-4-2); margin-block: var(--size-4-2); }
 .ot-tr-actions > input { flex: 1 1 12em; min-width: 0; }
+.ot-transcripts > form.ot-tr-actions > select { flex: 1 1 12em; min-width: 0; max-width: 100%; min-height: 44px; }
 .ot-tr-actions > strong { flex: 1 1 12em; }
 .ot-tr-results { max-height: 45vh; overflow-y: auto; }
 .ot-tr-item { padding: var(--size-4-2) 0; border-top: 1px solid var(--background-modifier-border); }
@@ -1042,13 +1053,14 @@
 .ot-direct-video [role="alert"] { color: var(--text-error); }
 
 .opentube-player .ot-moments { margin-block: var(--size-4-3); }
-.ot-moments summary { cursor: pointer; font-weight: var(--font-semibold); }
+.ot-moments > input { width: 100%; min-height: 44px; font-size: 16px; margin-block: 6px; }
+.ot-moments summary { min-height: 44px; padding-block: 10px; cursor: pointer; font-weight: var(--font-semibold); }
 .ot-moments > div { max-height: 24vh; overflow-y: auto; padding: var(--size-4-1); }
-.ot-moments button {
+.opentube-player .ot-moments button, .ot-moments button {
   display: block;
   width: 100%;
   height: auto;
-  min-height: 36px;
+  min-height: 44px;
   margin-block: var(--size-4-1);
   text-align: start;
   white-space: normal;
@@ -1082,3 +1094,131 @@
 @media (max-width: 640px) {
   .opentube-player button, .ot-transcripts button, .ot-direct-video button { min-height: 44px; }
 }
+
+/* Course import and lesson navigation */
+.opentube-modal .ot-course-import input,
+.opentube-modal .ot-course-preview input { width:100%; margin-block:var(--size-4-1); }
+.opentube-modal .ot-course-actions,
+.opentube-modal .ot-course-header,
+.opentube-modal .ot-course-lesson {
+  display:flex; align-items:center; gap:var(--size-4-2); padding-block:var(--size-4-1);
+}
+.opentube-modal .ot-course-actions,
+.opentube-modal .ot-course-header { flex-wrap:wrap; }
+.opentube-modal .ot-course-preview-list,
+.opentube-modal .ot-course-lessons {
+  list-style:none; padding:0; max-height:38vh; overflow:auto;
+}
+.opentube-modal .ot-course-preview-item,
+.opentube-modal .ot-course-lesson { border-bottom:1px solid var(--background-modifier-border); }
+.opentube-modal .ot-course-progress,
+.opentube-modal .ot-course-flag { font-size:var(--font-ui-small); color:var(--text-muted); }
+.opentube-modal .ot-course-title-btn,
+.opentube-modal .ot-course-play {
+  flex:1 1 12em; min-width:0; white-space:normal; height:auto; text-align:start;
+  justify-content:flex-start; overflow-wrap:anywhere; padding:var(--size-4-2);
+}
+.opentube-modal .ot-course-play:not(:hover) { background:transparent; box-shadow:none; }
+.opentube-modal .ot-course-import summary { cursor:pointer; font-weight:var(--font-semibold); padding-block:var(--size-4-2); }
+
+/* iPad beta badge, Split View touch layout, and software keyboard overlap protection */
+.ot-ipad-beta-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: var(--font-semibold);
+  letter-spacing: 0.02em;
+  color: var(--text-accent);
+  background: color-mix(in srgb, var(--interactive-accent) 16%, var(--background-secondary));
+  border: 1px solid color-mix(in srgb, var(--interactive-accent) 35%, transparent);
+  white-space: nowrap;
+}
+.ot-ipad-beta-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+.ot-draft-review {
+  grid-column: 1 / -1;
+  padding: var(--size-4-2);
+  margin-block: 4px;
+  border-radius: var(--radius-s);
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+}
+.ot-draft-review button { min-height: 44px; margin: 4px 8px 4px 0; }
+
+/* Keep all three actions beside their fields in Split View. */
+.opentube-player .ot-ipad-editor > textarea { grid-area: 2 / 1 / 4 / 2; }
+.opentube-player .ot-ipad-editor > .mod-cta { grid-area: 2 / 2; }
+.opentube-player .ot-ipad-editor > .ot-lecture { grid-area: 3 / 2; align-self: end; }
+.opentube-player .ot-ipad-editor > small { grid-row: 4; }
+.opentube-player .ot-ipad-editor {
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(42%, 10rem));
+  overflow-wrap: anywhere;
+}
+.opentube-player .ot-ipad-editor > div { grid-column: 1 / -1; }
+.opentube-player .ot-ipad-editor button,
+.opentube-player .ot-ipad-editor input {
+  box-sizing: border-box;
+  min-height: 44px;
+  min-width: 0;
+  width: 100%;
+}
+.opentube-player .ot-ipad-editor button {
+  padding: 6px 8px;
+  white-space: normal;
+  line-height: 1.25;
+}
+.modal.opentube-player .ot-ipad-editor :is(input, textarea.ot-video-notes),
+.opentube-modal :is(input, textarea.ot-video-notes) {
+  font-size: max(16px, var(--font-text-size, 16px));
+}
+.modal.opentube-player .ot-ipad-editor.ot-short-editor textarea.ot-video-notes {
+  min-height: 64px;
+  height: calc(3lh + 20px);
+}
+.opentube-player .modal-content.ot-keyboard-overlap,
+.modal .modal-content.ot-keyboard-overlap {
+  padding-bottom: calc(var(--ot-covered) + env(safe-area-inset-bottom, 0px) + 8px);
+}
+
+/* Leave room for wrapped labels above the software keyboard. */
+.opentube-player .ot-ipad-editor.ot-short-editor { row-gap: 4px; }
+.opentube-player .ot-ipad-editor.ot-short-editor button {
+  padding: 3px 5px;
+  line-height: 1.1;
+}
+
+.ot-saved-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 24vh;
+  overflow-y: auto;
+  margin-block: 12px;
+  padding: 12px;
+  background: var(--background-secondary);
+  border-radius: var(--radius-m);
+}
+.ot-saved-body:not([hidden])::before {
+  content: attr(aria-label);
+  display: block;
+  font-weight: var(--font-semibold);
+  margin-bottom: 6px;
+}
+.ot-current-cue:not(:empty) {
+  padding: 10px;
+  margin-block: 8px;
+  border-inline-start: 3px solid var(--interactive-accent);
+  background: var(--background-secondary);
+  max-height: 16vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+button.ot-play-here { margin-inline-start: 8px; font-size: var(--font-ui-smaller); }

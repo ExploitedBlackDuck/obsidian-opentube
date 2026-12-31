@@ -18,7 +18,14 @@ export interface RateLimitConfig {
 
 export type WatchStatus = "new" | "unwatched" | "watching" | "watched";
 
-export type StatusFilter = "all" | "unwatched_queue" | "watch_later" | WatchStatus;
+export type VideoFilterOverride = "keep" | "hide";
+
+export type StatusFilter =
+  | "all"
+  | "unwatched_queue"
+  | "watch_later"
+  | "hidden"
+  | WatchStatus;
 
 export type ViewMode = "grid" | "list";
 
@@ -56,6 +63,9 @@ export interface Channel {
   feedUrl: CanonicalUrl;
   excludeShorts: boolean;
   collectionId: string | null;
+  collectionIds?: string[];
+  includeTerms?: string[];
+  excludeTerms?: string[];
   addedAt: IsoTimestamp;
   lastRefreshedAt?: IsoTimestamp;
   lastSuccessfulRefreshAt?: IsoTimestamp;
@@ -67,7 +77,39 @@ export interface Channel {
   favorite?: boolean;
 }
 
+export function getChannelCollectionIds(
+  channel: Pick<Channel, "collectionId" | "collectionIds"> | undefined | null,
+  collections?: Record<string, Collection>,
+): string[] {
+  if (!channel) return [];
+  let candidates: unknown[];
+  if (Array.isArray(channel.collectionIds)) {
+    const syncedPrimary = channel.collectionIds[0] ?? null;
+    if ((channel.collectionId ?? null) !== syncedPrimary) {
+      candidates = channel.collectionId ? [channel.collectionId] : [];
+    } else {
+      candidates = channel.collectionIds;
+    }
+  } else {
+    candidates = channel.collectionId ? [channel.collectionId] : [];
+  }
+
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of candidates) {
+    if (typeof raw !== "string") continue;
+    const id = raw.trim();
+    if (!id || seen.has(id)) continue;
+    if (collections && !Object.prototype.hasOwnProperty.call(collections, id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
 export interface VideoItem {
+  // A local lesson can precede discovery of its actual uploader.
+  courseOrigin?: string;
   playlistIds?: string[];
   id: VideoId;
   channelId: ChannelId;
@@ -92,6 +134,7 @@ export interface VideoItem {
   notePath?: string;
   savedToOpenMarks?: boolean;
   openMarksRef?: string;
+  filterOverride?: VideoFilterOverride;
 }
 
 export interface OpenTubeSettings extends RateLimitConfig {
@@ -108,6 +151,7 @@ export interface OpenTubeSettings extends RateLimitConfig {
   defaultViewMode: ViewMode;
   defaultSortOrder: SortOrder;
   excludeShortsByDefault: boolean;
+  titleOnly?: boolean;
   notesFolder: string;
   basesFilePath: string;
   includeDescriptionInNote: boolean;
@@ -118,6 +162,7 @@ export interface OpenTubeSettings extends RateLimitConfig {
 }
 
 export interface OpenTubeData {
+  courses?: Record<string, import("../services/courses").Course>;
   savedSearches: import("../storage/searches").SavedSearch[];
   schemaVersion: number;
   settings: OpenTubeSettings;
@@ -181,6 +226,7 @@ export interface VideoQuery {
   collectionId?: string | null;
   includeNestedCollections?: boolean;
   status?: StatusFilter;
+  visibility?: "visible" | "hidden" | "all";
   dateRange?: DateRangeFilter;
   search?: string;
   sortOrder?: SortOrder;
@@ -194,6 +240,8 @@ export interface LibraryCounts {
   watching: number;
   watched: number;
   watchLater: number;
+  hiddenTotal?: number;
+  hiddenByChannel?: Record<ChannelId, number>;
   newByChannel: Record<ChannelId, number>;
   unwatchedByChannel: Record<ChannelId, number>;
   totalByChannel: Record<ChannelId, number>;
@@ -233,6 +281,7 @@ export const DEFAULT_SETTINGS: OpenTubeSettings = {
   defaultViewMode: "grid",
   defaultSortOrder: "newest",
   excludeShortsByDefault: false,
+  titleOnly: false,
   notesFolder: "OpenTube/Videos",
   basesFilePath: "OpenTube/OpenTube Videos.base",
   includeDescriptionInNote: true,

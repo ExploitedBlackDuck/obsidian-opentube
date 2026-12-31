@@ -1,8 +1,11 @@
 import { t } from "./i18n";
 import { captureLabel } from "./captureShortcut";
 import { reviewCleanup, privacy, setup } from "./tools";
-import { App, PluginSettingTab, Setting } from "obsidian";
+import { findYtDlp } from "../services/findYtDlp";
+import { App, Notice, PluginSettingTab, Setting } from "obsidian";
 import type OpenTubePlugin from "../main";
+import { CaptionPrefsStore } from "../storage/captionPrefs";
+import { isDesktopCaptionSupported } from "../services/ytDlpCaptions";
 import { OpenMarksMode, SortOrder, ViewMode } from "../types/models";
 
 // Plain data and existing Setting methods also work in the pre-1.13 renderer.
@@ -96,6 +99,11 @@ export class OpenTubeSettingTab extends PluginSettingTab {
       ),
       t("autoHelp"));
 
+    row(t("titleOnly"), setting => void setting.addToggle(toggle =>
+      toggle.setValue(!!settings().titleOnly).onChange(async titleOnly => {
+        await this.plugin.store.updateSettings({titleOnly});
+      })),t("titleOnlyHelp"));
+
     row(t("notesFolder"), setting => void setting
       .addText((text) =>
         text
@@ -137,6 +145,9 @@ export class OpenTubeSettingTab extends PluginSettingTab {
 
     row(t("playOptions"), setting => void setting.setClass("ot-playback-info"),
       t("optionsHelp"));
+
+    row(t("ipadBetaHeading"), setting => void setting.setClass("ot-playback-info"),
+      t("ipadBetaInfo"));
 
     row(t("networkLimits"), setting => void setting.setHeading());
 
@@ -272,6 +283,79 @@ export class OpenTubeSettingTab extends PluginSettingTab {
           await this.plugin.store.updateSettings({ includeDescriptionInNote: val });
         }),
       ));
+
+    if (isDesktopCaptionSupported()) {
+      const getCaptionStore = () =>
+        this.plugin.captionPrefs ??
+        new CaptionPrefsStore(
+          this.app,
+        );
+
+      row(t("ytdlpHeading"), setting => void setting.setHeading());
+
+      row(t("ytdlpPrivacy"), setting => void setting.setClass("opentube-privacy-box"));
+
+      row(t("ytdlpPermit"), setting => void setting
+        .addToggle((toggle) =>
+          toggle.setValue(getCaptionStore().get().permitted).onChange((val) => {
+            getCaptionStore().update({ permitted: val });
+            this.redraw();
+          }),
+        ),
+        t("ytdlpPermitHelp"));
+
+      row("Find yt-dlp", setting => void setting.addButton(button => {
+        button.setButtonText("Find installation").onClick(async () => {
+          button.setDisabled(true);
+          try {
+            const file = await findYtDlp();
+            if (!button.buttonEl.isConnected) return;
+            if (!file) {
+              new Notice("No installation found. Install yt-dlp or enter its full path below.");
+              return;
+            }
+            setting.setDesc(file);
+            setting.addButton(use => use.setButtonText("Use this path").onClick(() => {
+              getCaptionStore().update({ executablePath: file });
+              this.redraw();
+            }));
+          } catch { new Notice("Enter the full path to yt-dlp below."); }
+        });
+      }), "Check common installation folders on this device. Review the path before using it.");
+
+      row(t("ytdlpPath"), setting => void setting
+        .addText((text) =>
+          text
+            .setPlaceholder("/opt/homebrew/bin/yt-dlp")
+            .setValue(getCaptionStore().get().executablePath)
+            .onChange((val) => {
+              getCaptionStore().update({ executablePath: val });
+            }),
+        ),
+        t("ytdlpPathHelp"));
+
+      row(t("ytdlpLang"), setting => void setting
+        .addDropdown((dd) =>
+          dd
+            .addOption("en", t("ytdlpLangEn"))
+            .addOption("de", t("ytdlpLangDe"))
+            .setValue(getCaptionStore().get().language)
+            .onChange((val) => {
+              getCaptionStore().update({ language: val === "de" ? "de" : "en" });
+            }),
+        ));
+
+      row(t("ytdlpAutoOpen"), setting => void setting
+        .addToggle((toggle) =>
+          toggle
+            .setDisabled(!getCaptionStore().get().permitted)
+            .setValue(getCaptionStore().get().autoDownloadOnOpen)
+            .onChange((val) => {
+              getCaptionStore().update({ autoDownloadOnOpen: val });
+            }),
+        ),
+        t("ytdlpAutoOpenHelp"));
+    }
 
     row(t("openMarks"), setting => void setting.setHeading());
 

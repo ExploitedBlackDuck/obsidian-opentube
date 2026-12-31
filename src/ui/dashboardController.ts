@@ -63,7 +63,7 @@ export class DashboardController {
     return s.sidebarSection;
   }
 
-  openShortcut(status: "new" | "watching" | "watch_later" | "all"): void {
+  openShortcut(status: "new" | "watching" | "watch_later" | "hidden" | "all"): void {
     this.clearFilters();
     this.selectSidebarSection("all");
     this.state.status = status;

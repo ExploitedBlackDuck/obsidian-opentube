@@ -13,7 +13,7 @@ it("indexes the settings without rendering or making requests and saves the requ
   const tab=new OpenTubeSettingTab({} as App,plugin as unknown as OpenTubePlugin);
   const definitions=tab.getSettingDefinitions();
   const rows=definitions.flatMap(row=>"items" in row ? row.items : [row]);
-  expect(definitions).toHaveLength(8);
+  expect(definitions).toHaveLength(9);
   expect(definitions[1].name).toContain("Load remote thumbnails");
   const page=definitions.find(row=>"items" in row);
   if (!page || !("items" in page)) throw Error("Missing settings page");
@@ -22,6 +22,7 @@ it("indexes the settings without rendering or making requests and saves the requ
   expect(definitions.map(row=>row.name)).not.toContain("Enable OpenMarks saving");
   const names=rows.map(r=>r.name);
   expect(names).toContain("Video notes folder");
+  expect(names).toContain("Use video title as filename");
   expect(names).toContain("Default playback");
   expect(names).toContain("Privacy and network requests");
   expect(names).toContain("Load remote thumbnails (i.ytimg.com)");

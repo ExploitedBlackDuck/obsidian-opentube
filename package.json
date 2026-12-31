@@ -1,6 +1,6 @@
 {
-  "name": "opentube",
-  "version": "2.4.1",
+  "name": "opentube-clipper-beta",
+  "version": "2.7.0-beta.1056",
   "description": "Privacy-conscious Obsidian plugin for tracking YouTube channels and managing unwatched videos.",
   "main": "main.js",
   "scripts": {
@@ -36,6 +36,7 @@
     "esbuild": "0.28.2",
     "expect": "30.5.2",
     "jest-mock": "30.5.2",
+    "js-yaml": "5.5.0",
     "obsidian": "^1.7.2",
     "tsx": "^4.23.15",
     "typescript": "^5.7.2",
