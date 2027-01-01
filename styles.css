@@ -1222,3 +1222,16 @@
   overflow-wrap: anywhere;
 }
 button.ot-play-here { margin-inline-start: 8px; font-size: var(--font-ui-smaller); }
+
+.opentube-player button.ot-clipper-section {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-block: var(--size-4-1);
+  padding: var(--size-4-2);
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.opentube-player .ot-tr-results summary { cursor: pointer; padding-block: var(--size-4-2); }

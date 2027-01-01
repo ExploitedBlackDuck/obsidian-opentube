@@ -172,13 +172,13 @@ export default class OpenTubePlugin extends Plugin {
 
     this.addCommand({
       id: "play-clipper-transcript",
-      name: "Play Web Clipper transcript",
+      name: "Play Web Clipper transcript or sections",
       callback: async () => {
         const workspace = this.app.workspace;
         const view = workspace.getActiveViewOfType(MarkdownView);
         const file = view?.file;
         if (!file || file.extension !== "md" || file.stat.size > clipperNoteSizeLimit) {
-          new Notice("Open a Web Clipper Markdown note with a YouTube transcript.");
+          new Notice("Open a Web Clipper Markdown note with a YouTube transcript or timed headings.");
           return;
         }
         try {
@@ -189,7 +189,7 @@ export default class OpenTubePlugin extends Plugin {
             ? readClippedTranscript(markdown, fields as Record<string, unknown>, file.basename)
             : undefined;
           if (!clip) {
-            new Notice("No supported YouTube source and timed Transcript section found.");
+            new Notice("Include a YouTube source or url property and a timed transcript or section heading.");
             return;
           }
           if (workspace.getActiveViewOfType(MarkdownView) !== view || view.file !== file) return;
@@ -208,7 +208,7 @@ export default class OpenTubePlugin extends Plugin {
             throw error;
           }
         } catch {
-          new Notice("Could not open the Web Clipper transcript.");
+          new Notice("Could not open the Web Clipper player.");
         }
       },
     });

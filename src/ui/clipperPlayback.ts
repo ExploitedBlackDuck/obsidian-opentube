@@ -142,25 +142,47 @@ export class ClipperPlayback extends Modal {
     frame.src = playerOrigin + "/embed/" + encodeURIComponent(this.clip.id) + "?enablejsapi=1";
     listen();
 
-    const transcript = this.contentEl.createDiv({ cls: "ot-tr-results" });
+    const seek = (seconds: number) => {
+      const time = clock(seconds);
+      queuedSeek = seconds;
+      requestedSeek = undefined;
+      askedToPlay = false;
+      clearSeekTimeout();
+      seekTimeout = win?.setTimeout(() => {
+        queuedSeek = undefined;
+        requestedSeek = undefined;
+        seekTimeout = undefined;
+        status.setText("Could not seek to " + time + ". Start the video and try again.");
+      }, seekTimeoutMs);
+      status.setText("Waiting to seek to " + time);
+      if (!matchesVideo || !hasPosition) listen();
+      seekWhenReady();
+    };
+
+    const results = this.contentEl.createDiv({ cls: "ot-tr-results" });
+    let transcript: HTMLElement = results;
+    if (this.clip.sections?.length) {
+      results.createEl("h3", { text: "Sections" });
+      for (const section of this.clip.sections) {
+        const start = clock(section.seconds);
+        const range = section.end === undefined ? start : start + "–" + clock(section.end);
+        results.createEl("button", {
+          cls: "ot-clipper-section",
+          text: range + " · " + section.text,
+          attr: { type: "button", "aria-label": "Seek to " + start + ", " + section.text },
+        }).onclick = () => seek(section.seconds);
+      }
+      if (this.clip.cues.length) {
+        transcript = results.createEl("details");
+        transcript.createEl("summary", { text: "Transcript (" + this.clip.cues.length + ")" });
+      }
+    }
     for (const cue of this.clip.cues) {
       const row = transcript.createDiv({ cls: "ot-tr-item" });
       const time = clock(cue.seconds);
-      row.createEl("button", { text: time, attr: { type: "button", "aria-label": "Seek to " + time } }).onclick = () => {
-        queuedSeek = cue.seconds;
-        requestedSeek = undefined;
-        askedToPlay = false;
-        clearSeekTimeout();
-        seekTimeout = win?.setTimeout(() => {
-          queuedSeek = undefined;
-          requestedSeek = undefined;
-          seekTimeout = undefined;
-          status.setText("Could not seek to " + time + ". Start the video and try again.");
-        }, seekTimeoutMs);
-        status.setText("Waiting to seek to " + time);
-        if (!matchesVideo || !hasPosition) listen();
-        seekWhenReady();
-      };
+      row.createEl("button", {
+        text: time, attr: { type: "button", "aria-label": "Seek to " + time },
+      }).onclick = () => seek(cue.seconds);
       row.createSpan({ text: cue.text });
     }
     this.cleanup = () => {
