@@ -69,7 +69,7 @@ it("reveals a new or reused dashboard before playing a lecture and rejects an in
     }
   });
   const leaf={view:undefined as unknown,async setViewState(state:{type:string,active:boolean}){
-    expect(state).toEqual({type:"opentube-dashboard-view",active:true});
+    expect(state).toEqual({type:"opentube-clipper-beta-dashboard-view",active:true});
     events.push("create");
     leaf.view=view;
   }};

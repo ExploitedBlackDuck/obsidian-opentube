@@ -73,7 +73,7 @@ fs.writeFileSync(
                 id: "opentube-leaf",
                 type: "leaf",
                 state: {
-                  type: "opentube-dashboard-view",
+                  type: "opentube-clipper-beta-dashboard-view",
                   state: {},
                 },
               },

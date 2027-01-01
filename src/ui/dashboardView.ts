@@ -38,7 +38,7 @@ import {
 } from "./modals";
 import { RefreshRuntimeState } from "../services/refreshService";
 
-export const OPENTUBE_VIEW_TYPE = "opentube-dashboard-view";
+export const OPENTUBE_VIEW_TYPE = "opentube-clipper-beta-dashboard-view";
 
 function moreButton(parent: HTMLElement, label: string, populate: (menu: Menu) => void): void {
   const button = parent.createEl("button", {cls:"opentube-icon-btn ot-more",
