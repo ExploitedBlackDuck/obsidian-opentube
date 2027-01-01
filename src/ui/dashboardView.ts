@@ -139,6 +139,7 @@ export class OpenTubeDashboardView extends ItemView {
   }
 
   getDisplayText(): string {
+    if (this.plugin.manifest?.id === "opentube-clipper-beta") return this.plugin.manifest.name;
     return this.isIpad() ? `OpenTube · ${t("ipadBetaLabel")}` : "OpenTube";
   }
 

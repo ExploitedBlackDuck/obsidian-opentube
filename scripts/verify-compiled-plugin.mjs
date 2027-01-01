@@ -185,6 +185,9 @@ const summary = {
 
 assert.deepEqual(summary.registeredViews, ["opentube-clipper-beta-dashboard-view"]);
 const clipperBeta = manifest.id === "opentube-clipper-beta";
+assert.deepEqual(summary.ribbonIcons, [
+  clipperBeta ? "Open OpenTube Clipper Beta dashboard" : "Open OpenTube dashboard",
+]);
 assert.equal(new Set(summary.registeredCommands).size, clipperBeta ? 12 : 11);
 if (clipperBeta) assert.ok(summary.registeredCommands.includes("play-clipper-transcript"));
 assert.ok(summary.registeredCommands.includes("paste-video-link"));

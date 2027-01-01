@@ -157,7 +157,8 @@ export default class OpenTubePlugin extends Plugin {
       (leaf: WorkspaceLeaf) => new OpenTubeDashboardView(leaf, this),
     );
 
-    this.addRibbonIcon("play-circle", "Open OpenTube dashboard", () => {
+    const dashboardName = this.manifest.id === "opentube-clipper-beta" ? this.manifest.name : "OpenTube";
+    this.addRibbonIcon("play-circle", `Open ${dashboardName} dashboard`, () => {
       void this.activateDashboardView();
     });
 

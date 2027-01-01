@@ -458,6 +458,12 @@ describe("OpenTube Beta 4: iPad Touch Layout, Keyboard Handling, App Switching &
     (desktopView as any).containerEl = makeRichElement("div", desktopEnv.doc);
     (desktopView as any).sidebarEl = makeRichElement("div", desktopEnv.doc);
     assert.equal(desktopView.getDisplayText(), "OpenTube");
+    const clipperBeta = Object.assign(Object.create(plugin), {
+      manifest: { id: "opentube-clipper-beta", name: "OpenTube Clipper Beta" },
+    });
+    const clipperView = new OpenTubeDashboardView({} as WorkspaceLeaf, clipperBeta);
+    (clipperView as any).containerEl = makeRichElement("div", desktopEnv.doc);
+    assert.equal(clipperView.getDisplayText(), "OpenTube Clipper Beta");
     (desktopView as any).renderSidebar();
     assert.equal(
       (desktopView as any).sidebarEl.findAll((n: any) =>
